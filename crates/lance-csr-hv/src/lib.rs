@@ -221,6 +221,122 @@ impl Encoder {
     }
 }
 
+/// Packed binary hypervector (BSC style): bit set means +1, bit clear means -1.
+/// Binding is XOR; similarity is Hamming-based. `dim` must be a multiple of 64.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Binary {
+    pub words: Vec<u64>,
+    pub dim: usize,
+}
+
+impl Binary {
+    /// Threshold a bundle at zero (ties become +1, a deterministic choice).
+    pub fn from_bundle(b: &Bundle) -> Self {
+        assert_eq!(b.dim() % 64, 0, "dim must be a multiple of 64");
+        let mut words = vec![0u64; b.dim() / 64];
+        for (i, &x) in b.0.iter().enumerate() {
+            if x >= 0 {
+                words[i / 64] |= 1u64 << (i % 64);
+            }
+        }
+        Binary {
+            words,
+            dim: b.dim(),
+        }
+    }
+
+    pub fn from_bipolar(v: &Bipolar) -> Self {
+        Self::from_bundle(&v.to_bundle())
+    }
+
+    /// XOR is the binary analogue of bipolar multiply (+1 = bit set).
+    pub fn bind(&self, other: &Binary) -> Binary {
+        assert_eq!(self.dim, other.dim);
+        Binary {
+            // bipolar product is +1 when the signs agree, i.e. when bits are equal: XNOR
+            words: self
+                .words
+                .iter()
+                .zip(&other.words)
+                .map(|(a, b)| !(a ^ b))
+                .collect(),
+            dim: self.dim,
+        }
+    }
+
+    pub fn hamming(&self, other: &Binary) -> u32 {
+        self.words
+            .iter()
+            .zip(&other.words)
+            .map(|(a, b)| (a ^ b).count_ones())
+            .sum()
+    }
+
+    /// Cosine-equivalent similarity for bipolar vectors: 1 - 2 * hamming / dim.
+    pub fn similarity(&self, other: &Binary) -> f64 {
+        1.0 - 2.0 * f64::from(self.hamming(other)) / self.dim as f64
+    }
+
+    /// Right cyclic shift by `shifts` positions (same convention as `Bipolar::permute`).
+    pub fn permute(&self, shifts: usize) -> Binary {
+        let n = self.dim;
+        let k = shifts % n;
+        let mut out = vec![0u64; self.words.len()];
+        for i in 0..n {
+            if (self.words[i / 64] >> (i % 64)) & 1 == 1 {
+                let j = (i + k) % n;
+                out[j / 64] |= 1u64 << (j % 64);
+            }
+        }
+        Binary { words: out, dim: n }
+    }
+}
+
+#[cfg(test)]
+mod binary_tests {
+    use super::*;
+
+    #[test]
+    fn xnor_bind_matches_bipolar_multiply() {
+        let a = Bipolar::symbol(1, "v", "a", 1024);
+        let b = Bipolar::symbol(1, "v", "b", 1024);
+        let bin = Binary::from_bipolar(&a).bind(&Binary::from_bipolar(&b));
+        assert_eq!(bin, Binary::from_bipolar(&a.bind(&b)));
+    }
+
+    #[test]
+    fn similarity_equals_bipolar_cosine() {
+        let a = Bipolar::symbol(2, "v", "a", 1024);
+        let b = Bipolar::symbol(2, "v", "b", 1024);
+        let cos = a.to_bundle().cosine(&b.to_bundle());
+        let sim = Binary::from_bipolar(&a).similarity(&Binary::from_bipolar(&b));
+        assert!((cos - sim).abs() < 1e-12, "cos={cos} sim={sim}");
+    }
+
+    #[test]
+    fn permute_matches_bipolar_permute() {
+        let a = Bipolar::symbol(3, "v", "a", 1024);
+        for k in [0usize, 1, 63, 64, 65, 1023, 1024, 2051] {
+            assert_eq!(
+                Binary::from_bipolar(&a).permute(k),
+                Binary::from_bipolar(&a.permute(k)),
+                "shift {k}"
+            );
+        }
+    }
+
+    #[test]
+    fn thresholding_a_bundle_keeps_member_similarity() {
+        let enc = Encoder::new(9, 4096);
+        let n = enc.node([("a", "1"), ("b", "2"), ("c", "3")]);
+        let member = Binary::from_bipolar(&enc.role("a").bind(&enc.value("1")));
+        let other = Binary::from_bipolar(&enc.role("a").bind(&enc.value("9")));
+        let nb = Binary::from_bundle(&n);
+        assert!(nb.similarity(&member) > 0.3);
+        assert!(nb.similarity(&other).abs() < 0.1);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
