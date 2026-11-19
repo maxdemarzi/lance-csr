@@ -448,3 +448,11 @@ larger corpora.
   of records (a neighbourhood embedding) is closer to its members than to a stranger; determinism and seed
   dependence. Crate total 24 tests with default features; fmt and clippy clean. Not yet used by `HvIndex`
   (its bundles are integer MAP); a complex or real-valued index variant is the follow-up.
+- Scale test of the two-stage index (`crates/lance-csr-hv/examples/scale_test.rs`, release, one thread, 200,000
+  synthetic records of 8 role-bound facts from 5,000-value vocabularies, D=2048, 100 planted queries per setting,
+  query = k true facts plus 2 distractor facts): recall@1 of the target is 1.00 (4 true facts), 1.00 (3 true facts)
+  and 0.99 (2 true facts) for the exact scan AND for every candidate-set size tested (K = 10, 50, 200, 1000); the
+  binary stage never lost the target. Latency per query: exact scan 399 to 408 ms, two-stage 11 to 18 ms (about
+  35x faster; the Hamming pass over 200,000 x 256-byte codes dominates, so K barely matters). Build 3.6 s. Caveats:
+  random independent facts (real data has correlated, popular values that make candidates harder), single thread,
+  synthetic queries, one dimension. Re-rank recall at scale on real data is still untested.

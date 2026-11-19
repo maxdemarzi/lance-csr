@@ -62,14 +62,16 @@ def main():
         for r in range(R):
             own += np.exp(1j * (role_phase[r][None, :] + sigma * Z[:, r : r + 1] * base_theta[r][None, :])).astype(np.complex64)
         own /= np.sqrt(R)
-        out = (Aout @ own).astype(np.complex64)
-        inn = (Ain @ own).astype(np.complex64)
-        return own, out, inn
+        return own
 
     res = {}
     for sigma in SIGMAS:
-        own, out, inn = fpe_features(sigma)
-        feats = lambda idx: np.hstack([own[idx].real, own[idx].imag, out[idx].real, out[idx].imag, inn[idx].real, inn[idx].imag])
+        own = fpe_features(sigma)
+
+        def feats(idx):
+            out, inn = Aout[idx] @ own, Ain[idx] @ own  # neighbour means computed only for the rows we need
+            return np.hstack([own[idx].real, own[idx].imag, out.real, out.imag, inn.real, inn.imag])
+
         for seed in (0, 1, 2):
             tr, te = train_test_split(np.arange(n), test_size=0.2, stratify=y, random_state=seed)
             tr, _ = train_test_split(tr, test_size=0.25, stratify=y[tr], random_state=seed)
@@ -88,7 +90,7 @@ def main():
                     sc = m.decision_function(RN[te] if "nb" in name else Z[te]) if hasattr(m, "decision_function") else m.predict_proba(RN[te] if "nb" in name else Z[te])[:, 1]
                     res.setdefault(name, []).append((average_precision_score(yte, sc), aa.topk_recall(yte, sc)))
         print(f"sigma {sigma} done ({time.perf_counter()-t0:.0f}s)", flush=True)
-        del own, out, inn
+        del own
     print(f"\nD={DIM} complex per component (3 components); prevalence {100*y.mean():.2f}%  (mean over 3 seeds)")
     print(f"{'method':<22} {'AP':>7} {'recall@top1%':>13}")
     for k, v in res.items():
