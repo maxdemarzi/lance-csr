@@ -518,3 +518,17 @@ scale; a user-facing example wiring `HvIndex` to a lance-csr graph table.
   seeds 0 / 1 / 2, identical to the Rust example (same codebook), ~4.1 ms/query exact vs ~0.24 ms/query two-stage
   (about 17x, 1,092 records). A debug build of the extension is far slower (the first attempt timed out), so use
   `maturin develop --release` for measurements.
+- 2026-11-19: Graph demo (`crates/lance-csr-hv/examples/graph_demo.rs`, cargo feature `graph` = lance + the lance-csr
+  Cypher engine; run with `cargo run --release -p lance-csr-hv --features graph --example graph_demo`). Three Lance
+  datasets side by side (person, knows, hv with bundle + binary columns written by `store::save` and read back with
+  `store::load`), 2,000 synthetic people, the engine reading the same person and knows tables. Output for target
+  Person1234 described by name + city + job + a WRONG hobby: (1) exact Cypher on that description returns 0 rows;
+  (2) two-stage hypervector search (Hamming top-100, exact re-rank) ranks the target first (cos 0.753 vs 0.523 for the
+  runner-up) and attribution shows job=welder 4,304, name=Person1234 4,192, city=Osaka 4,136, hobby=jazz -156 (the wrong
+  fact contributes negatively); (3) the engine expands the top candidates through exact KNOWS edges; (4) without the
+  unique name, city + job alone match 22 people exactly. Honest note: my first version of this demo gave only city,
+  job and a wrong hobby, which fits about 22 to 25 people equally well, so the target was NOT in the top 5; that was a
+  badly designed description, not an index failure, and the demo was changed to include the name and to print the
+  ambiguity count. Caveats: synthetic data, tiny scale, exact-value facts only; it shows the plumbing (one set of Lance
+  tables serving exact Cypher and hypervector search) not accuracy. Default-feature tests (30) and clippy
+  (`--features graph`, `-D warnings`) pass.

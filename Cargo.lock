@@ -3998,6 +3998,8 @@ dependencies = [
  "arrow-schema",
  "futures",
  "lance",
+ "lance-csr",
+ "serde_json",
  "tempfile",
  "tokio",
 ]
