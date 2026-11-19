@@ -376,3 +376,15 @@ carries a dense embedding itself. Recommended direction for `hv/sota`: build tha
 fact, and evaluate it on a task where the explanation is the requirement (audit/review workflows), not on raw
 accuracy. Untested: multi-hop retrieval, incremental update cost at scale, real (non-synthetic) fraud data, and
 larger corpora.
+- 2026-11-19: Implemented the recommended two-stage layer in `crates/lance-csr-hv/src/index.rs`: `HvIndex` stores
+  each record's exact bundle plus its packed-binary copy; `search(query, candidates, k)` does a Hamming scan for
+  `candidates`, re-ranks them by exact cosine and returns the best `k` (equals an exact scan when
+  `candidates >= len`); `attribute(id, facts)` returns per-fact dot-product contributions, which sum exactly to the
+  query-record dot product. 18 unit tests pass (self-retrieval, exact equivalence, small-candidate-set retrieval of
+  a partially specified record in a 2,000-record corpus at D=4096, attribution sum identity and shared-fact
+  ranking, empty/zero-candidate safety); fmt and clippy clean. In-memory only: not yet persisted to Lance, not
+  exposed to Cypher/SQL or Python, single-threaded, no ANN structure beyond the Hamming scan.
+- Next steps, in order: (1) persist the binary and bundle columns in a Lance table and read them back (checks the
+  one-copy-of-data story); (2) expose `search`/`attribute` through the PyO3 bridge; (3) reproduce the Abt-Buy
+  numbers end to end through the Rust index to confirm parity with the Python harness; (4) scale test on a larger
+  corpus (AMLworld accounts as records) for re-rank recall and latency; (5) only then consider a Cypher function.

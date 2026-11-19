@@ -7,6 +7,9 @@
 //! Parity with the Python baseline is statistical, not bitwise: the torch generator cannot be
 //! reproduced here, so symbols are drawn from a deterministic SplitMix64 stream instead.
 
+pub mod index;
+pub use index::{Hit, HvIndex};
+
 /// Default dimensionality used by the Python baseline.
 pub const DEFAULT_DIM: usize = 4096;
 
