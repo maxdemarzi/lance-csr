@@ -7,10 +7,13 @@
 //! Parity with the Python baseline is statistical, not bitwise: the torch generator cannot be
 //! reproduced here, so symbols are drawn from a deterministic SplitMix64 stream instead.
 
+pub mod cindex;
 pub mod fpe;
 pub mod index;
 #[cfg(feature = "lance")]
 pub mod store;
+pub use cindex::{CHit, ComplexIndex};
+pub use fpe::{CVec, Fpe};
 pub use index::{Hit, HvIndex};
 
 /// Default dimensionality used by the Python baseline.
@@ -253,6 +256,23 @@ impl Binary {
 
     pub fn from_bipolar(v: &Bipolar) -> Self {
         Self::from_bundle(&v.to_bundle())
+    }
+
+    /// Sign bits of a real slice (ties become +1). Hamming distance between sign codes of real
+    /// vectors approximates their angle (SimHash), so this serves as a first-stage filter for
+    /// real-valued or complex records. `signs.len()` must be a multiple of 64.
+    pub fn from_signs(signs: &[f32]) -> Self {
+        assert_eq!(signs.len() % 64, 0, "length must be a multiple of 64");
+        let mut words = vec![0u64; signs.len() / 64];
+        for (i, &x) in signs.iter().enumerate() {
+            if x >= 0.0 {
+                words[i / 64] |= 1u64 << (i % 64);
+            }
+        }
+        Binary {
+            words,
+            dim: signs.len(),
+        }
     }
 
     /// XOR is the binary analogue of bipolar multiply (+1 = bit set).

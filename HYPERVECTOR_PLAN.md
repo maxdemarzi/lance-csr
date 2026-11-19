@@ -500,3 +500,10 @@ art on accuracy against dense embeddings or tree models; its defensible edge is 
 Open items: Python bindings for `HvIndex`; a complex/real-valued index variant so FPE records can use the two-stage
 path; real (non-synthetic) fraud data; multi-hop retrieval; larger AMLworld variants; incremental-update cost at
 scale; a user-facing example wiring `HvIndex` to a lance-csr graph table.
+- 2026-11-19: Real-valued index variant done (`crates/lance-csr-hv/src/cindex.rs`, `ComplexIndex`; plus
+  `Binary::from_signs`): FPE / FHRR records (`CVec`) now use the same two-stage path. First stage = Hamming scan over
+  the sign bits of [re, im] (a SimHash of the real embedding, approximating the angle), second stage = exact complex
+  cosine on the top K. 4 tests: a perturbed copy of a stored record is found (3,000 joint-FPE records, D=512, K=50,
+  cosine > 0.9); full candidate set equals an exact scan; with K=20 over 5,000 records the target survives the binary
+  stage in at least 49 of 50 perturbed queries; empty/zero-candidate safety. Crate: 30 tests pass, clippy clean.
+  Not yet measured: speed and recall at scale for complex records, and persistence of `ComplexIndex` in Lance.
