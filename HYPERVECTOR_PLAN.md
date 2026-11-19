@@ -441,3 +441,10 @@ larger corpora.
   candidates as 0). DBLP-ACM: 0.9825 R@1, MRR 0.9907 for every seed and both modes, vs Python 0.9831 / 0.991. So the
   Rust encoder, index and re-rank reproduce the Python numbers (different RNG streams, so parity is statistical, and
   it agrees to about 0.5 points). Step 3 of the earlier next-steps list is done.
+- Rust FPE encoder (`crates/lance-csr-hv/src/fpe.rs`): FHRR phasor vectors (`CVec`), per-role random phasors and
+  frequency tables derived from (seed, role); `Fpe::value/fact/record/mean`. Tests (6): the inner product of two
+  encoded values approximates exp(-sigma^2 d^2 / 2) within 0.04 at D=8192; nearby values beat distant ones;
+  different roles at the same value are near-orthogonal; record similarity tracks feature similarity; the mean
+  of records (a neighbourhood embedding) is closer to its members than to a stranger; determinism and seed
+  dependence. Crate total 24 tests with default features; fmt and clippy clean. Not yet used by `HvIndex`
+  (its bundles are integer MAP); a complex or real-valued index variant is the follow-up.

@@ -7,6 +7,7 @@
 //! Parity with the Python baseline is statistical, not bitwise: the torch generator cannot be
 //! reproduced here, so symbols are drawn from a deterministic SplitMix64 stream instead.
 
+pub mod fpe;
 pub mod index;
 #[cfg(feature = "lance")]
 pub mod store;
