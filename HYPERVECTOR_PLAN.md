@@ -257,3 +257,22 @@ Phase 0 -> Phase 1 harness -> baseline numbers -> items 1, 3, 2 -> re-measure ->
   does for some roles). Next experiments: (1) project dense embeddings into the MAP space for the free-text
   fields and keep role-bound categorical facts exact; (2) measure explanation under perturbation (typos,
   synonyms) where exact-token decomposition no longer holds; (3) move to AMLworld, where graph context exists.
+- 2026-11-19: Phase 2 first cut (`experiments/phase2/aml_patterns.py`), IBM AMLworld HI-Small. Task: few-shot
+  prediction of the laundering PATTERN TYPE (8 types, 370 ground-truth patterns: bipartite, cycle, fan-in, fan-out,
+  gather-scatter, random, scatter-gather, stack) from the pattern's transaction graph; 20 random splits,
+  macro-F1, chance 0.125. Class memory = sum of training hypervectors (same mechanism as the telecom study).
+  k per class = 1 / 2 / 5 / 10 / 80%:
+    GraphHD-style PageRank-rank ids (hdc_struct)  0.334 / 0.375 / 0.436 / 0.494 / 0.573
+    role-bound edge attributes only (hdc_attr)    0.141 / 0.147 / 0.135 / 0.135 / 0.135 (about chance; sanity check)
+    degree-based node ids, 1 hop (hdc_deg1)       0.391 / 0.523 / 0.634 / 0.666 / 0.705
+    degree + neighbour-degree ids (hdc_deg2)      0.303 / 0.400 / 0.491 / 0.578 / 0.688
+    logistic regression on 16 handcrafted stats   0.423 / 0.545 / 0.634 / 0.724 / 0.784
+    directed 1-WL + linear SVM                    0.466 / 0.603 / 0.725 / 0.763 / 0.797
+  Reading: the best hypervector variant (deg1) roughly ties logistic regression at 2 to 5 examples per class and
+  falls behind from 10 per class; WL-SVM is ahead everywhere. The telecom study's "better at 1 example per class"
+  advantage did NOT reproduce here (deg1 is below both baselines at k=1). Node-identity choice matters a lot
+  (0.573 to 0.705 at 80%), so there is real room for a better structural encoder, but this is a topology-only
+  task where graph-kernel baselines are strong. Caveats: patterns are synthetic and small; the label is a
+  structural property, so topology-only methods are the natural fit; the amounts/currencies/format features carry
+  no type signal (hdc_attr is at chance, and all patterns here use ACH); one seed for the codebook; no tuning of
+  the baselines or HDC beyond the variants listed (all reported). This task does not test explainability.

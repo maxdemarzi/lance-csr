@@ -19,3 +19,9 @@ did not resolve from this machine on 2026-11-19).
 |---|---|---|---|---|
 | Abt-Buy | https://dbs.uni-leipzig.de/files/datasets/Abt-Buy.zip | CC BY-4.0 (credit the Leipzig site and the VLDB 2010 paper if published) | 2026-11-19 | 1,081 Abt, 1,092 Buy records, 1,097 true pairs. Raw data git-ignored. |
 | DBLP-ACM | https://dbs.uni-leipzig.de/files/datasets/DBLP-ACM.zip | CC BY-4.0 (same attribution) | 2026-11-19 | 2,616 DBLP, 2,294 ACM records, 2,224 true pairs. Raw data git-ignored. |
+
+## Phase 2 (AML)
+
+| Dataset | Source | Terms | Downloaded | Notes |
+|---|---|---|---|---|
+| IBM AMLworld HI-Small (Trans 476 MB, accounts 34 MB, Patterns 0.3 MB) | Kaggle `ealtman2019/ibm-transactions-for-anti-money-laundering-aml` via kaggle CLI | Data CDLA-Sharing-1.0 per IBM repo; Kaggle page license field not read | 2026-11-19 | 5,078,345 transactions, 5,177 laundering; 370 ground-truth patterns in 8 types. Raw data git-ignored. Larger variants (Medium 3 GB, Large 17 GB) not downloaded; C: drive had 19 GB free. |
