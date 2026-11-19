@@ -1,0 +1,159 @@
+# Plan: state-of-the-art hypervector branch vs. upstream baseline
+
+Status: draft. Private fork of `hyperdimensionalcomputingai/lance-csr` (Apache-2.0).
+
+## Key finding that shapes the plan
+
+Upstream `lance-csr` contains **no hypervector code**. It is the exact-traversal half
+(Cypher/SQL on DataFusion, CSR index, `CsrExpand`). Per their launch post, associative
+search lives outside the engine, in the Python demo repos `graph-to-hypervectors` and
+`intro-to-hdc`. Their encoding, as documented in those READMEs, is:
+
+- MAP-style bipolar vectors, 4,096 dims (blog examples use 2,048)
+- random deterministic codebooks for roles and values
+- node = sum of bound (role x value) facts
+- edge = source + (relationship shifted by 1) + (target shifted by 2)
+- cosine similarity, then exact Cypher verification
+- text embeddings projected up for some values
+
+So "compare the two" means: (A) a faithful reimplementation of their published approach
+(the baseline), against (B) an improved hypervector layer, both run over the same
+lance-csr engine, plus (C) a dense-embedding control. I have not read their Python source;
+step 0 must confirm the baseline matches it.
+
+## Branches
+
+| Branch | Purpose |
+|---|---|
+| `main` | Tracks upstream (`git fetch upstream && git merge --ff-only upstream/main`) |
+| `hv/baseline` | Reimplementation of the published MAP/bipolar approach as a Rust crate (`crates/lance-csr-hv`) with Python bindings |
+| `hv/sota` | Same crate plus the candidate improvements below, each behind a feature flag or config option |
+
+Both branches share one interface (`Encoder`, `Codebook`, `HvIndex::topk`) so the harness
+treats them identically. Keep the engine untouched; hypervector code is additive, so
+upstream merges stay clean.
+
+## Phase 0: Baseline fidelity (days)
+- Read `graph-to-hypervectors` and `intro-to-hdc` source; list every encoding decision.
+- Reproduce one published result (the "Maker Night" 26-person demo, and the bundling-capacity
+  numbers, e.g. ~50% all-pairs false positives at 40,000 records / 2,048 dims).
+- Exit criterion: baseline reproduces their numbers within noise. If not, record the gap.
+
+### Phase 0b: Encoder sanity check (small, 1-2 days)
+Purpose: validate that our HDC implementation is sound against the published HDC literature,
+not to produce a headline result. Flat-vector classification (ISOLET, MNIST, UCI) is
+deliberately excluded: it has no graph structure or per-fact explanation, so it does not
+test the pitch, and the best published results use learned encoders that give up faithful
+explanations.
+- Use the graph-classification sets already in the plan (TUDataset: MUTAG, PROTEINS, DD, NCI1)
+  because published HDC baselines exist: GraphHD, VS-Graph (arXiv 2512.03394), and HDGL
+  (arXiv 2402.17073) for node classification. Verify each paper's exact protocol (splits,
+  dimensions, metric) before comparing; I have not read their result tables.
+- Run baseline MAP (10,000 and 4,096 dims) and compare to the published numbers.
+- Optional: a MAP vs. BSC vs. FHRR comparison on the same sets, to choose the VSA model
+  before the real evaluation. Extend `hrr-map-similarity` rather than rewriting it.
+- Exit criterion: baseline lands within the published range, or the gap is explained.
+  If it is far below, fix the implementation before any Phase 1 work.
+- Not part of the Phase 3 decision rules.
+
+## Phase 1: Evaluation harness (before any improvement)
+Build this first so the comparison cannot be tuned after the fact.
+
+**Datasets** (real data, not only synthetic). Terms below were checked on 2026-11-19 from
+public pages; items marked UNVERIFIED must be confirmed before use. Keep a `DATASETS.md`
+recording license, download date, and checksum for each.
+
+| Role | Dataset | Terms found | Status |
+|---|---|---|---|
+| Explainable matching (primary) | Leipzig ER: Abt-Buy, DBLP-ACM, DBLP-Scholar, Amazon-Google | CC BY-4.0; cite website + VLDB 2010 paper; direct zip download, 3 CSVs each (two sources + perfect mapping) | OK |
+| Explainable matching (harder) | WDC Products (11,715 offers / 2,162 products; 80/50/20% corner-case variants; 4,500-pair test sets) | No license or terms stated on the download page | UNVERIFIED: ask WDC group / check linked repo |
+| Fraud / AML, synthetic | IBM AMLworld (6 datasets, ~5M to 180M transactions, ~1 in 800 to 1 in 1,950 laundering) | Data under CDLA-Sharing-1.0 (repo code Apache-2.0); hosted on Kaggle and Box | License confirmed by IBM repo; read the full CDLA-Sharing text (sharing obligations apply to redistributed data) |
+| Fraud / AML, real | Elliptic (~204K nodes, 2.2% illicit) | Kaggle page did not load for me; no license found. A third-party mirror claims MIT, which is not the original's terms | UNVERIFIED: read the Kaggle license field |
+| Fraud / AML, real subgraphs | Elliptic2 (122K labeled subgraphs) | Code repo Apache-2.0; dataset has no stated license or restrictions on the repo page; download via elliptic.co/elliptic2 | UNVERIFIED data terms |
+| Graph learning vs. HDC/GNN literature | OGB ogbn-arxiv, ogbl-citation2 (2.93M nodes, 30.6M edges, MRR) | ODC-BY; official evaluators and leaderboards | OK |
+| Graph classification | TUDataset (MUTAG, PROTEINS, DD, NCI1) | No license found; original data providers may set own terms; cite Morris et al. | UNVERIFIED: check graphlearning.io and PyG docs |
+| Multi-hop retrieval (stress test only) | MetaQA 1/2/3-hop | Not checked | Not checked; saturated, do not use for headline claims |
+| Index cost and recall | ANN-Benchmarks harness (MIT) + GloVe/SIFT/GIST; consider VIBE for modern embeddings | Harness MIT; dataset terms not stated (link to source sites) | Harness OK; dataset terms UNVERIFIED |
+| Traversal speed | LDBC SNB SF1 IC1-14 via the forked harness | Apache-2.0 harness; LDBC/GDC fair-use policy; not official LDBC results | OK |
+| Capacity / noise | Synthetic generator from `bundling-capacity` (Apache-2.0) | Apache-2.0 | OK |
+
+Usage policy (decided 2026-11-19): this work is internal and for our own learning. Datasets
+marked UNVERIFIED (WDC Products, Elliptic, Elliptic2, TUDataset, ANN-Benchmarks data) may be
+used locally, but we will NOT publish, redistribute, or include them in any public repo,
+release, paper, or blog post, and will not publish results derived from them, until their
+terms are confirmed. Keep their raw data out of git (add to `.gitignore`) and record each in
+`DATASETS.md`. Datasets with confirmed licenses (CC BY-4.0, ODC-BY, CDLA-Sharing, Apache-2.0)
+still follow their own attribution and sharing terms if we ever publish. Note: this repo is a
+private fork; keeping it private is part of this policy.
+
+Notes
+- Avoid WebQSP and CWQ for headline claims: a 2025 audit found only ~52% and ~49% of sampled
+  examples factually correct.
+- Published F1 for the same ER dataset differs across papers (e.g. Abt-Buy ~0.81-0.85 vs 0.93).
+  Rerun every baseline ourselves on identical splits; never copy numbers from papers.
+- ER gives ground-truth matches but not ground-truth reasons. Define the explanation metric
+  as recovered contributing facts vs. actual attribute overlap, and state it is a proxy.
+- Start with ER (Abt-Buy, DBLP-ACM), then AMLworld; add Elliptic only after its terms are confirmed.
+- Hold out test queries and splits before looking at any results.
+
+**Metrics**
+- Accuracy: recall@k, MRR, precision at fixed recall, on labeled matches
+- Robustness: accuracy under attribute noise, missing values, misspellings
+- Capacity: false-positive rate vs. record count, dimension, match rule
+- Explainability (measurable, not rhetorical): fraction of top-k matches where the
+  recovered contributing facts equal the true shared facts (unbind/factorize accuracy)
+- Cost: encode time, query latency p50/p99, index bytes per node, memory, build time
+- Incremental update cost (add/remove a fact)
+
+**Comparisons**: baseline HV, SOTA HV, dense embeddings (+ optional reranker), and
+exact-only Cypher. Report every query, never cherry-pick, follow upstream CONTRIBUTING
+rules on benchmarking (`memory` and `lazy` modes, release builds, no edited queries).
+
+## Phase 2: Candidate improvements (`hv/sota`)
+Each is an experiment with a hypothesis and an ablation. Ordered by expected value for the
+"accurate and explainable" goal.
+
+1. **Resonator-network factorization** for explanations. Unbind a match into its component
+   facts instead of only scoring it. This is the principled route to faithful explanations
+   and the biggest gap versus upstream. Hypothesis: factor recovery > 95% at the dimensions
+   used.
+2. **VSA model choice.** Compare MAP, BSC (binary, XOR/popcount, 32x smaller), HRR/FHRR
+   (better for compositional structure), and sparse block codes. Hypothesis: BSC wins cost,
+   FHRR wins accuracy on deep paths.
+3. **Better codebooks.** Replace i.i.d. random with similarity-preserving encodings for
+   numbers, dates, and categories (thermometer/fractional power encoding for ordinals;
+   hierarchical codes for taxonomies). Hypothesis: large gain on numeric and ordinal
+   attributes where random codes make 41 and 42 unrelated.
+4. **Learned or hybrid encoders** (TrainableHD-style) only where explanation is not required.
+   Treat as a separate "accuracy ceiling" variant; it trades away per-feature readability.
+5. **Capacity-aware design.** Use the published capacity analysis to pick dimension and
+   match rule per workload; add a bundling-capacity estimator that warns before false
+   positives rise.
+6. **Structure encoding.** Compare their shift-based hop encoding with role-filler path
+   binding and with graph-signal (propagation-based) node encodings. Hypothesis: better
+   multi-hop discrimination; must not lose the per-hop explanation.
+7. **Retrieval index.** Hamming-distance index for binary models (popcount, SIMD/AVX-512,
+   optional GPU), and approximate search (e.g. multi-index hashing). Required for scale
+   beyond brute force.
+8. **Ontology hook (optional, later).** Subclass-aware similarity via binding-based RDFS-style
+   inheritance. Upstream has no ontology layer; treat as a separate stretch goal.
+
+## Phase 3: Decision rules (set now)
+- SOTA wins only if it beats baseline on accuracy **and** meets explainability >= baseline,
+  at <= 2x cost, on at least two real datasets.
+- If dense embeddings match SOTA accuracy on real data, say so. The explainability result
+  then stands or falls on its own.
+- Pre-register: dimensions, thresholds, seeds (>= 5), and test queries before running.
+- Publish negative results.
+
+## Risks
+- No consolidated 2026 HDC leaderboard exists, so "state of the art" here means the best
+  published techniques I could identify, not a certified top score.
+- Real labeled graph data for explainable matching is scarce; dataset choice may dominate
+  the outcome.
+- Random hypervectors lack semantic knowledge; hybrid text-embedding projection (which
+  upstream already uses) may be required, which blurs the "pure HDC" comparison.
+- Upstream may add hypervector support itself; keep the layer additive and rebase often.
+
+## Suggested order
+Phase 0 -> Phase 1 harness -> baseline numbers -> items 1, 3, 2 -> re-measure -> items 7, 6 -> decide.
