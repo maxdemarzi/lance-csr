@@ -276,3 +276,32 @@ Phase 0 -> Phase 1 harness -> baseline numbers -> items 1, 3, 2 -> re-measure ->
   structural property, so topology-only methods are the natural fit; the amounts/currencies/format features carry
   no type signal (hdc_attr is at chance, and all patterns here use ACH); one seed for the codebook; no tuning of
   the baselines or HDC beyond the variants listed (all reported). This task does not test explainability.
+- 2026-11-19: Phase 1 follow-ups on Abt-Buy (`experiments/phase1/er_hybrid.py`).
+  (1) Hybrid = IDF-weighted role-bound token bundle + beta x (bge-small embedding randomly projected to D=4096,
+  unit-normalised), 3 codebook seeds. R@1 / R@5 / MRR: beta 0.5: 0.713 / 0.910 / 0.800; beta 1: 0.757 / 0.936 / 0.837;
+  beta 2: 0.793 / 0.958 / 0.863 (unsigned) vs dense alone 0.781 / 0.956 / 0.857 and a non-HDC score fusion
+  (z(tfidf)+z(dense), untuned) 0.721 / 0.918 / 0.809. All three betas and both sign options are reported; beta
+  was not chosen on held-out data, so the best row is optimistic. Reading: the hybrid reaches dense accuracy
+  (about +1 point at beta 2, within what I'd expect from noise; no seed spread computed for dense) and does not
+  clearly exceed it. A random projection is roughly cosine-preserving, so the hybrid is essentially a weighted
+  concatenation of a lexical vector and a dense vector; hypervector algebra adds no accuracy here. The untuned
+  fusion control is weaker than the hybrid, which mostly reflects weighting, not HDC.
+  (2) Explanation under typos. Right-record tokens corrupted (adjacent-letter swap) at rate p; for pairs where
+  both HDC+IDF and dense rank the true match first (150 sampled), top-3 attributed query tokens scored against the
+  tokens shared in the UNPERTURBED pair. Top-3 precision, HDC exact decomposition vs dense leave-one-token-out
+  occlusion: p=0.00 0.993 vs 0.907; p=0.15 0.989 vs 0.929; p=0.30 0.980 vs 0.880. Cost per pair: HDC 0.5 to 0.7 ms
+  vs dense occlusion 610 to 1,160 ms (re-embeds the text once per token). Retrieval R@1 under p=0 / 0.15 / 0.30:
+  HDC+IDF 0.684 / 0.588 / 0.569, dense 0.781 / 0.653 / 0.581, TF-IDF 0.662 / 0.579 / 0.551 (dense's lead shrinks
+  to 1 point at p=0.30). Caveats that favour HDC: gold tokens are exact-overlap tokens, which an exact-token
+  method naturally recovers; HDC attribution is IDF-weighted while the occlusion attribution is not (stopwords can
+  rank high), so part of the gap is weighting, not method; occlusion is a slow generic attribution, and a
+  gradient-based one would be much cheaper; only pairs both methods got right; single dataset, one typo model.
+  Fair summary: exact, cheap, faithful-by-construction attribution is a real advantage of the bundle encoding,
+  but this test does not show it is better than a well-weighted attribution on a dense model.
+- Overall status (end of this session of work): on entity resolution the hypervector approach matches TF-IDF-class
+  accuracy, does not beat a small dense model (hybrid ties it), and offers exact cheap attribution; on AMLworld
+  pattern-type classification it trails graph-kernel and handcrafted baselines though it is competitive at 2 to 5
+  examples per class with degree-based node ids. No result yet supports "hypervectors beat dense embeddings on
+  accuracy". Remaining untested pieces of the pitch: graph-context retrieval where dense models see no structure
+  (e.g. AMLworld account-level laundering detection with neighbourhood encodings), multi-hop, and incremental
+  updates at scale.
