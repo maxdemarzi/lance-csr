@@ -30,6 +30,7 @@ import aml_accounts as aa
 
 DIM = int(sys.argv[1]) if len(sys.argv) > 1 else 512
 SIGMAS = [float(x) for x in sys.argv[2].split(",")] if len(sys.argv) > 2 else [0.5, 1.0, 2.0]
+MODE = sys.argv[3] if len(sys.argv) > 3 else "sum"  # sum = additive kernel over roles; prod = bind all roles (joint RBF)
 
 
 def main():
@@ -58,6 +59,13 @@ def main():
     base_theta = rng.standard_normal((R, DIM)).astype(np.float32)
 
     def fpe_features(sigma):
+        if MODE == "prod":
+            # bind the value phasors of all roles: exp(i * sum_r sigma*theta_r*x_r) = random Fourier features of x,
+            # whose inner product is the joint RBF kernel prod_r exp(-sigma^2 (x_r - y_r)^2 / 2)
+            phase = np.zeros((n, DIM), dtype=np.float32)
+            for r in range(R):
+                phase += sigma * Z[:, r : r + 1] * base_theta[r][None, :]
+            return np.exp(1j * phase).astype(np.complex64)
         own = np.zeros((n, DIM), dtype=np.complex64)
         for r in range(R):
             own += np.exp(1j * (role_phase[r][None, :] + sigma * Z[:, r : r + 1] * base_theta[r][None, :])).astype(np.complex64)
@@ -79,7 +87,7 @@ def main():
             sub = np.concatenate([tr[ytr == 1], np.random.default_rng(seed).choice(tr[ytr == 0], size=60000, replace=False)])
             lr = LogisticRegression(max_iter=400, C=0.1, class_weight="balanced").fit(feats(sub), y[sub])
             s = lr.decision_function(feats(te))
-            res.setdefault(f"fpe_lr sigma={sigma}", []).append((average_precision_score(yte, s), aa.topk_recall(yte, s)))
+            res.setdefault(f"fpe_{MODE}_lr sigma={sigma}", []).append((average_precision_score(yte, s), aa.topk_recall(yte, s)))
             if sigma == SIGMAS[0]:
                 for name, fit in (
                     ("lr_rawnb", lambda: LogisticRegression(max_iter=500, C=1.0, class_weight="balanced").fit(RN[tr], ytr)),

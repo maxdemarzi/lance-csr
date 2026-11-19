@@ -456,3 +456,13 @@ larger corpora.
   35x faster; the Hamming pass over 200,000 x 256-byte codes dominates, so K barely matters). Build 3.6 s. Caveats:
   random independent facts (real data has correlated, popular values that make candidates harder), single thread,
   synthetic queries, one dimension. Re-rank recall at scale on real data is still untested.
+- FPE refinements (AMLworld accounts, same split/metric). D=1024, sigma 16, additive (sum over roles): AP 0.187 /
+  recall@1% 0.193, identical to D=512 (0.186 / 0.193), so sketch dimension is not the limit. The additive encoding is
+  an ADDITIVE kernel over roles (no interactions between features). Binding all roles into one phasor instead
+  (`mode prod`: exp(i * sum_r sigma*theta_r*x_r), i.e. random Fourier features of the joint RBF kernel; neighbour
+  means are kernel mean embeddings of the neighbours' joint feature distribution), D=512, logistic regression head:
+  sigma 0.25: AP 0.205 / recall@1% 0.201; sigma 0.5: 0.225 / 0.224; sigma 1.0: 0.200 / 0.214. Best 0.225 beats the
+  additive FPE (0.186), beats boosting on own raw features only (0.209) and is 3.2x the linear raw-feature model
+  (0.070); it still trails boosting on own + neighbour-mean features (0.284 AP, 0.245 recall@1%). Cumulative
+  encoder-level progress on this task for a linear readout of hypervectors: bucketed MAP 0.062 -> additive FPE
+  0.186 -> joint-RBF FPE 0.225 AP (3.6x), with the gap to the best tabular model narrowed from 4.6x to 1.3x.
