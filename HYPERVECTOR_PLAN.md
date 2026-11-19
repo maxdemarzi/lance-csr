@@ -189,5 +189,13 @@ Phase 0 -> Phase 1 harness -> baseline numbers -> items 1, 3, 2 -> re-measure ->
   Caveat: 20 records and one dataset; this measures fidelity to a source similarity, not retrieval
   accuracy on labeled matches. Windows note: scripts need `PYTHONUTF8=1` or the final table
   print crashes on cp1252 (data is written before the crash).
-- Pending: `bundling-capacity` reproduction (running), compare to published `results/scale`
-  (original copy kept in `results_original_published/` in the reference clone).
+- 2026-11-19: Reproduced `bundling-capacity` scale study (about 6 min on CPU). `trials.csv`, i.e. every
+  measured false-match count across all dimensions, sizes and trials, is identical to the published file.
+  `summary.csv` differs only in theory columns at the ~1e-15 relative level (floating-point rounding), and
+  `settings.json` differs only in the torch version string (`2.13.0+cpu`). So the 2,048-dim / 40,000-record
+  result (about 50% of trials with a false pair, vs 58.9% predicted) is reproducible, and the capacity
+  harness is a trustworthy base for our baseline. Windows note: `REPORT.md` generation crashes on cp1252
+  (minus sign) and truncates the file; set `PYTHONUTF8=1` and keep the original report in git.
+- Phase 0 status: reference reproductions done (`hrr-map-similarity`, `bundling-capacity`). Still open:
+  reproduce the 26-person demo, which needs Ollama (`nomic-embed-text`) and Lance, and the TUDataset
+  encoder sanity check (Phase 0b).
