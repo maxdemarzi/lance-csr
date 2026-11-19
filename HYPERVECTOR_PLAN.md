@@ -224,3 +224,19 @@ Phase 0 -> Phase 1 harness -> baseline numbers -> items 1, 3, 2 -> re-measure ->
   (torch RNG cannot be reproduced). Not yet wired to lance-csr or Lance tables.
 - Next: Phase 1 harness skeleton (ER loader + metrics) and a statistical parity test against the Python
   `hrr-map-similarity` tea results.
+- 2026-11-19: Phase 1 first cut (`experiments/phase1/er_eval.py`), entity resolution on the Leipzig sets (CC BY-4.0),
+  left record ranks all right records; recall@1 / recall@5 / MRR. Baseline MAP = each (field, token) fact bound and
+  summed, cosine, no IDF weighting; control = word TF-IDF (lexical, NOT a dense-embedding control yet). 3 seeds.
+  DBLP-ACM (2,224 matched): TF-IDF R@1 0.984, MRR 0.992; MAP D=1024/4096/10000 R@1 0.988/0.989/0.988,
+  MRR 0.994/0.994/0.994. Saturated: all methods are within about 0.5 points, so it cannot discriminate.
+  Abt-Buy (1,081 matched): TF-IDF R@1 0.662, R@5 0.883, MRR 0.761; MAP D=1024/4096/10000 R@1 0.568/0.584/0.596
+  (sd up to 0.007), MRR 0.677/0.693/0.702. The unweighted baseline trails TF-IDF by about 7 to 10 points R@1:
+  common tokens dilute the bundle with no IDF-style weighting, and gains from dimension are still rising at 10,000.
+  Explanation proxy (correct top-1 pairs, first 500): recovered-shared facts vs true shared facts, precision 1.00
+  and recall 1.00 on both sets. CAUTION: this is a weak test. Exact token overlap contributes about D to the dot
+  product and unshared facts about 0, so a D/2 threshold separates them trivially; it confirms the decomposition
+  is exact, not that explanations survive fuzzy or semantic matching. A meaningful explanation metric needs
+  perturbed/semantic values (e.g. misspellings, synonyms) and thresholded or learned encoders.
+  Reading: (1) Abt-Buy is the discriminating set, DBLP-ACM is not; (2) the first concrete improvement target is
+  fact weighting (IDF) and token normalisation, which is cheap and should close most of the gap to TF-IDF;
+  (3) no dense-embedding control yet (needs a local embedding model: sentence-transformers download or Ollama).
