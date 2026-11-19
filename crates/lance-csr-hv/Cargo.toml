@@ -1,0 +1,9 @@
+[package]
+name = "lance-csr-hv"
+version = "0.0.1"
+edition = "2021"
+publish = false
+description = "Hypervector (MAP) baseline encoder for lance-csr experiments (private, not published)"
+license = "Apache-2.0"
+
+[dependencies]

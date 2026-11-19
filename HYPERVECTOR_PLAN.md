@@ -216,3 +216,11 @@ Phase 0 -> Phase 1 harness -> baseline numbers -> items 1, 3, 2 -> re-measure ->
   internal only (see DATASETS.md).
 - Phase 0b status: encoder sanity check passed on 3 of the 5 planned sets. Next: Rust baseline crate
   scaffold (`crates/lance-csr-hv`) and the Phase 1 harness skeleton.
+- 2026-11-19: Scaffolded `crates/lance-csr-hv` (no dependencies): baseline MAP encoder per the confirmed spec
+  (deterministic bipolar symbols, bind, unthresholded bundle, cyclic permute, cosine, edge/path/compose).
+  9 unit tests pass, including exact equality of query-time `compose_edges` and direct 5-position path
+  encoding (verifying the Python baseline's exactness claim), role-probe recovery, and quasi-orthogonality.
+  `cargo fmt` and `clippy -D warnings` clean. Parity with the Python baseline is statistical, not bitwise
+  (torch RNG cannot be reproduced). Not yet wired to lance-csr or Lance tables.
+- Next: Phase 1 harness skeleton (ER loader + metrics) and a statistical parity test against the Python
+  `hrr-map-similarity` tea results.

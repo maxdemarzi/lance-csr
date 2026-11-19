@@ -2,6 +2,7 @@
 members = [
     "crates/lance-csr",
     "crates/lance-csr-benches",
+    "crates/lance-csr-hv",
 ]
 # The Python and Node bindings are built by maturin and napi.
 exclude = ["crates/lance-csr-python", "crates/lance-csr-node"]

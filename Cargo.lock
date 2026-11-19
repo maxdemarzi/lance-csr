@@ -3991,6 +3991,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "lance-csr-hv"
+version = "0.0.1"
+
+[[package]]
 name = "lance-datafusion"
 version = "14.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
