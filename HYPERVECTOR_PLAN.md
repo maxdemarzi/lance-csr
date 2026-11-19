@@ -434,3 +434,10 @@ larger corpora.
   and a 20,000-row write spans multiple batches and spot-checks the last rows. 20 tests pass with `--features
   lance`, clippy clean with `-D warnings`. Not yet done: persist next to other entity columns in an existing
   lance-csr graph table, use Lance's own vector index on the binary column, Python bindings, Cypher access.
+- Rust end-to-end parity (`crates/lance-csr-hv/examples/er_eval.rs`, release build, D=4096, IDF weights scaled by 16
+  and rounded to keep bundles integer, 3 codebook seeds): Abt-Buy exact scan R@1 0.681 / 0.674 / 0.669 (mean 0.675),
+  MRR 0.768 / 0.767 / 0.762, vs the Python harness's 0.680 R@1, 0.768 MRR at D=4096; two-stage K=50 R@1 0.680 / 0.672
+  / 0.668 (within 0.1 to 0.3 points of the exact scan; MRR 0.756 to 0.759 counts a gold record missing from the 50
+  candidates as 0). DBLP-ACM: 0.9825 R@1, MRR 0.9907 for every seed and both modes, vs Python 0.9831 / 0.991. So the
+  Rust encoder, index and re-rank reproduce the Python numbers (different RNG streams, so parity is statistical, and
+  it agrees to about 0.5 points). Step 3 of the earlier next-steps list is done.
