@@ -305,3 +305,40 @@ Phase 0 -> Phase 1 harness -> baseline numbers -> items 1, 3, 2 -> re-measure ->
   accuracy". Remaining untested pieces of the pitch: graph-context retrieval where dense models see no structure
   (e.g. AMLworld account-level laundering detection with neighbourhood encodings), multi-hop, and incremental
   updates at scale.
+- 2026-11-19: Phase 2b account-level AML detection (`experiments/phase2/aml_accounts.py`, HI-Small: 5,078,345
+  transactions, 515,088 accounts, 6,357 positive = 1.23%; positive = account in any flagged transaction; stratified
+  60/20/20 account split, 3 seeds, test only; metric = average precision, prevalence baseline 0.0123; recall in the
+  top 1% of scores). Own features (10, from transactions only) are rank-bucketed into 10 bins; neighbourhood =
+  bucket histograms of out-, in- and 2-hop-out neighbours (647,939 unique edges). The hypervector encoding
+  (own facts + permuted neighbour facts) is exactly a structured random linear sketch of those histograms, so it
+  is computed as histograms @ codebook. D = 2048.
+    gbm_raw  (boosting on 10 raw log features)             AP 0.210   recall@1% 0.191
+    gbm_own  (boosting on bucketed own features only)       AP 0.081   recall@1% 0.103
+    gbm_hist (boosting on exact histograms, own+neighbours) AP 0.143   recall@1% 0.170
+    lr_hist  (logistic regression on the histograms)        AP 0.086   recall@1% 0.121
+    hdc_lr   (logistic regression on the hypervectors)      AP 0.062   recall@1% 0.088
+    hdc_proto (class-memory prototype, native HDC readout)  AP 0.038   recall@1% 0.055
+  Neighbourhood context HELPS: boosting goes 0.081 -> 0.143 AP when neighbour histograms are added (+77% relative).
+  The hypervector readouts do not capture it as well: sketching costs about 28% relative AP at D=2048 for a linear
+  readout (0.086 -> 0.062), and the prototype readout is much weaker still (0.038, about 3x the 0.0123 prevalence
+  but far below boosting). Bucketing own features also throws away a lot (raw 0.210 vs bucketed 0.081). Level
+  (similarity-preserving) value codes instead of independent random codes did not help (hdc_lr 0.063, hdc_proto
+  0.030), so the weakness is not value similarity. Confounds: linear vs tree readout (the largest effect), 10-bin
+  rank bucketing, one dimension, regularisation C=0.1 not tuned, 60k-negative subsample for hdc_lr. Reading: for
+  neighbourhood detection the encoding is just a lossy random projection of features a tree model uses directly;
+  the pitch's advantage cannot be accuracy here.
+- 2026-11-19: Fact-recovery capacity (`experiments/phase1/recovery_capacity.py`, V=1000 values, role probe + cleanup,
+  300 records per cell): exact recovery of every fact is 100% up to m facts per record of 20 (D=1024), 40 (D=2048),
+  80 (D=4096) and 160+ (D=10000); at the edge it degrades quickly (D=1024: 0.956 at m=40, 0.623 at m=80, 0.259 at
+  m=160; D=2048: 0.958 at m=80, 0.624 at m=160; D=4096: 0.961 at m=160). Rule of thumb from these runs: D of
+  about 25 x m is safe for a 1,000-value codebook. Because roles are known, no resonator network is needed for
+  the baseline encoding; resonators matter only for unknown multi-factor bindings. This item is dropped from the
+  Phase 2 candidate list unless we adopt bindings of unknown factors.
+- 2026-11-19: Rust search benchmark (`cargo run --release -p lance-csr-hv --example search_bench -- 100000 4096`,
+  one thread, 100,000 random vectors, 20 queries, brute-force scan, Windows, default flags / `target-cpu=native`):
+  i32 bundle dot scan 187.8 / 131.6 ms per query (about 1 M comparisons/s), packed-binary Hamming scan 8.7 / 6.4 ms
+  per query (11 / 16 M comparisons/s): 22x / 21x faster; memory 1,638 MB vs 51 MB (32x smaller). Both found the
+  query itself 20/20. Caveats: random data only (no accuracy information), naive unvectorised bundle scan, single
+  thread, no ANN index. The binary variant loses the exact additive decomposition (thresholding a bundle), so it
+  is a retrieval index, not an explanation engine; explanations would be recomputed from the stored bundle for the
+  few returned candidates.

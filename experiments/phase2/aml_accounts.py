@@ -13,6 +13,7 @@ Key identity: the hypervector encoding
 is exactly a structured random linear sketch of the histogram features [onehot, C_out, C_in, C_2hop].
 So we compute it as (histograms) @ (codebook matrix), and compare readouts on:
   gbm_raw   : HistGradientBoosting on the 10 raw own features
+  gbm_own   : HistGradientBoosting on the bucketed own features only (isolates the effect of neighbours)
   gbm_hist  : HistGradientBoosting on the exact (unsketched) histogram features
   lr_hist   : logistic regression on the histograms
   hdc_proto : class-memory prototype on the hypervectors (the native HDC readout, no training beyond sums)
@@ -37,6 +38,7 @@ from sklearn.preprocessing import normalize
 
 DATA = Path(__file__).parent / "data"
 DIM = int(sys.argv[1]) if len(sys.argv) > 1 else 2048
+CODES = sys.argv[2] if len(sys.argv) > 2 else "random"  # random | level
 NB = 10  # buckets per role
 
 
@@ -124,14 +126,26 @@ def main():
     rng = np.random.default_rng(0)
     R = X.shape[1]
     roles = rng.choice([-1, 1], size=(R, DIM)).astype(np.float32)
-    vals = rng.choice([-1, 1], size=(R, NB, DIM)).astype(np.float32)
+    if CODES == "level":
+        # level hypervectors: bucket b flips the first b/(NB-1)*DIM/2 components (in a fixed random order) of a
+        # base vector, so neighbouring buckets are similar and the extremes are nearly orthogonal
+        vals = np.empty((R, NB, DIM), dtype=np.float32)
+        for r in range(R):
+            base = rng.choice([-1, 1], size=DIM).astype(np.float32)
+            order = rng.permutation(DIM)
+            for b in range(NB):
+                v = base.copy()
+                v[order[: int(round(b / (NB - 1) * DIM / 2))]] *= -1
+                vals[r, b] = v
+    else:
+        vals = rng.choice([-1, 1], size=(R, NB, DIM)).astype(np.float32)
     T = (roles[:, None, :] * vals).reshape(R * NB, DIM)
     CB = np.vstack([T, np.roll(T, 1, axis=1), np.roll(T, 2, axis=1), np.roll(T, 3, axis=1)])  # own, out, in, 2hop
 
     def encode(idx):
         return np.asarray(H[idx] @ CB, dtype=np.float32)
 
-    results = {m: [] for m in ("gbm_raw", "gbm_hist", "lr_hist", "hdc_proto", "hdc_lr")}
+    results = {m: [] for m in ("gbm_raw", "gbm_own", "gbm_hist", "lr_hist", "hdc_proto", "hdc_lr")}
     for seed in (0, 1, 2):
         tr, te = train_test_split(np.arange(n), test_size=0.2, stratify=y, random_state=seed)
         tr, _ = train_test_split(tr, test_size=0.25, stratify=y[tr], random_state=seed)  # keep 60% train, 20% unused val
@@ -142,6 +156,7 @@ def main():
             res[name] = (average_precision_score(yte, s), topk_recall(yte, s))
 
         rec("gbm_raw", HistGradientBoostingClassifier(class_weight="balanced", random_state=seed).fit(np.log1p(np.abs(X[tr])), ytr).predict_proba(np.log1p(np.abs(X[te])))[:, 1])
+        rec("gbm_own", HistGradientBoostingClassifier(class_weight="balanced", random_state=seed).fit(OH[tr].toarray(), ytr).predict_proba(OH[te].toarray())[:, 1])
         rec("gbm_hist", HistGradientBoostingClassifier(class_weight="balanced", random_state=seed).fit(H[tr].toarray(), ytr).predict_proba(H[te].toarray())[:, 1])
         sc = LogisticRegression(max_iter=300, C=1.0, class_weight="balanced")
         rec("lr_hist", sc.fit(H[tr], ytr).decision_function(H[te]))
