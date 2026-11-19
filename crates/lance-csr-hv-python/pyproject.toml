@@ -1,0 +1,18 @@
+[project]
+name = "lance-csr-hv"
+version = "0.0.1"
+description = "Two-stage hypervector index with exact attribution (private experiment)"
+requires-python = ">=3.12"
+dependencies = []
+license = { text = "Apache-2.0" }
+
+[dependency-groups]
+dev = ["maturin>=1.9,<2", "numpy", "pytest"]
+
+[tool.maturin]
+python-source = "python"
+module-name = "lance_csr_hv._hv"
+
+[build-system]
+requires = ["maturin>=1.4"]
+build-backend = "maturin"

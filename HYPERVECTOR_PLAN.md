@@ -507,3 +507,14 @@ scale; a user-facing example wiring `HvIndex` to a lance-csr graph table.
   cosine > 0.9); full candidate set equals an exact scan; with K=20 over 5,000 records the target survives the binary
   stage in at least 49 of 50 perturbed queries; empty/zero-candidate safety. Crate: 30 tests pass, clippy clean.
   Not yet measured: speed and recall at scale for complex records, and persistence of `ComplexIndex` in Lance.
+- 2026-11-19: Python bindings done (`crates/lance-csr-hv-python`, separate maturin/PyO3 0.28 abi3 package, excluded from
+  the Cargo workspace like `lance-csr-python`, depends only on `lance-csr-hv`, so it builds in about 15 s). API:
+  `HvIndex(dim)` with `add`, `add_many`, `get`, `search(query, candidates, k)`, `attribute(id, facts)`, `len`, `dim`;
+  plus `fact(seed, dim, role, value)` and `encode_weighted(seed, dim, [(role, value, int weight)])`. Vectors cross the
+  boundary as little-endian int32 bytes (no numpy build dependency). 6 pytest tests pass (roundtrip, partial-query
+  search, exact-scan equivalence checked against numpy, attribution sum identity and shared-fact ranking, linear
+  weighted encoding, input validation). End to end through the binding (`experiments/phase1/er_binding.py`, release
+  build, D=4096, Abt-Buy): R@1 0.6809 / 0.6744 / 0.6688 exact scan and 0.6799 / 0.6716 / 0.6679 two-stage K=50 for
+  seeds 0 / 1 / 2, identical to the Rust example (same codebook), ~4.1 ms/query exact vs ~0.24 ms/query two-stage
+  (about 17x, 1,092 records). A debug build of the extension is far slower (the first attempt timed out), so use
+  `maturin develop --release` for measurements.

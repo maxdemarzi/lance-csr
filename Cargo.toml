@@ -5,5 +5,5 @@ members = [
     "crates/lance-csr-hv",
 ]
 # The Python and Node bindings are built by maturin and napi.
-exclude = ["crates/lance-csr-python", "crates/lance-csr-node"]
+exclude = ["crates/lance-csr-python", "crates/lance-csr-node", "crates/lance-csr-hv-python"]
 resolver = "2"

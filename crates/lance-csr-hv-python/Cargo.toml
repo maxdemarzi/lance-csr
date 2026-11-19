@@ -1,0 +1,14 @@
+[package]
+name = "lance-csr-hv-python"
+version = "0.0.1"
+edition = "2021"
+publish = false
+description = "Python bindings for lance-csr-hv (private, not published)"
+
+[lib]
+name = "_hv"
+crate-type = ["cdylib"]
+
+[dependencies]
+lance-csr-hv = { path = "../lance-csr-hv" }
+pyo3 = { version = "0.28", features = ["extension-module", "abi3-py312"] }
