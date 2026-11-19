@@ -342,3 +342,37 @@ Phase 0 -> Phase 1 harness -> baseline numbers -> items 1, 3, 2 -> re-measure ->
   thread, no ANN index. The binary variant loses the exact additive decomposition (thresholding a bundle), so it
   is a retrieval index, not an explanation engine; explanations would be recomputed from the stored bundle for the
   few returned candidates.
+- 2026-11-19: Two-stage retrieval (`experiments/phase1/er_binary.py`): sign-threshold the IDF-weighted bundle, scan by
+  Hamming, re-rank the top K with exact bundle cosine. Recall@1, mean of 3 seeds, full float scan / binary only /
+  two-stage K=10 / K=50. Abt-Buy: D=1024 0.656 / 0.520 / 0.622 / 0.645; D=4096 0.680 / 0.624 / 0.675 / 0.678;
+  D=10000 0.684 / 0.647 / 0.681 / 0.683. DBLP-ACM (saturated): all within 0.001 at every D. So binary alone costs
+  about 6 points at D=4096 and 3.7 at 10,000, but two-stage with K=50 recovers to within 0.3 points of the float
+  scan at D>=4096, while the first stage is about 21x faster and 32x smaller (Rust benchmark above). One dataset
+  pair; K=50 of about 1,100 candidates is a small corpus, so the re-rank recall at scale is untested.
+
+## Status against the Phase 3 decision rules (2026-11-19)
+
+Rule: the new version must beat the baseline on accuracy AND explain at least as well, at no more than 2x cost, on
+at least two real datasets; if dense embeddings match it, say so.
+
+- Accuracy vs dense embeddings: NOT met. Abt-Buy: dense 0.781 R@1, best hypervector variant 0.684 (hybrid with
+  dense weight 2 reaches 0.793, which is dense plus a projected copy of itself). DBLP-ACM saturated (all ~0.98).
+  AMLworld accounts: boosting on raw features 0.210 AP vs best hypervector readout 0.062; AMLworld pattern types:
+  best hypervector 0.705 vs WL-SVM 0.797 macro-F1 at 80% training.
+- Accuracy vs the Python baseline: the baseline-vs-improved comparison has only started. IDF weighting is the one
+  clear gain (Abt-Buy 0.596 -> 0.684 R@1), degree-based node ids helped on pattern types (0.573 -> 0.705); level
+  codes gave nothing on AML accounts.
+- Explanation: a genuine, measured advantage of the bundle encoding: exact decomposition, top-3 precision 0.98 to
+  0.99 under typos at 0.5 ms/pair vs 0.88 to 0.93 at 600 to 1,160 ms/pair for dense occlusion (with caveats noted
+  above), and 100% exact fact recovery up to a capacity of roughly D/25 facts per record.
+- Cost: binary Hamming first stage is about 21x faster and 32x smaller than the bundle scan, with a two-stage
+  re-rank recovering accuracy; exact additive decomposition needs the stored bundle.
+
+Conclusion so far: the evidence does not support "hypervectors beat dense embeddings on accuracy". It supports a
+narrower product claim: a cheap, faithful, exactly decomposable retrieval layer (binary index + bundle re-rank +
+per-fact attribution) whose accuracy matches lexical/IDF-class methods and can match dense models only when it
+carries a dense embedding itself. Recommended direction for `hv/sota`: build that two-stage layer on lance-csr
+(binary column in Lance, Hamming scan, exact re-rank, attribution), keep the dense embedding as an optional bound
+fact, and evaluate it on a task where the explanation is the requirement (audit/review workflows), not on raw
+accuracy. Untested: multi-hop retrieval, incremental update cost at scale, real (non-synthetic) fraud data, and
+larger corpora.
