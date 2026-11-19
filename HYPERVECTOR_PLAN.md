@@ -473,3 +473,30 @@ larger corpora.
 - Rust: `Fpe::joint` added to `crates/lance-csr-hv/src/fpe.rs` (2 more tests: product-kernel approximation and
   interaction capture: (a=0,b=1) vs (a=1,b=0) have identical marginals but cosine under 0.1 in the joint space).
   Crate: 26 tests pass, clippy clean.
+- 2-hop joint-RBF (D=512, sigma 0.5; adds out-out and in-in mean embeddings, 5,120 real features): AP 0.226 /
+  recall@1% 0.225 vs 0.225 / 0.224 with 1-hop only. Two-hop context adds nothing here, so the plateau (about 0.23
+  AP) is not from missing graph depth; the remaining gap to boosting (0.284) is the readout/feature-interaction
+  side (tree thresholds on heavy-tailed raw values vs a smooth RBF on clipped standardised logs).
+
+## Improved-version summary vs upstream (2026-11-19)
+
+Measured improvements over the upstream-style encoding (each with the evidence above):
+1. IDF-weighted role-bound facts: Abt-Buy R@1 0.596 -> 0.684 (D=10000), with identical exactness of attribution.
+2. Joint-kernel fractional power encoding for numeric features: AMLworld account AP 0.062 -> 0.235 (3.8x) for a
+   linear readout (additive FPE 0.186, joint-RBF 0.225 to 0.235), the largest single gain.
+3. Degree-based structural ids: pattern-type macro-F1 at 80% training 0.573 -> 0.705.
+4. Two-stage binary + exact re-rank index: about 35x faster at 200,000 records (400 ms -> 11 to 18 ms per query),
+   32x smaller scan data, no measured recall loss on synthetic planted queries, within 0.3 points on Abt-Buy.
+5. Faithful attribution: top-3 precision 0.98 to 0.99 under typos at about 0.5 ms/pair; fact recovery exact up to
+   about D/25 facts per record.
+6. Persistence in Lance (bundle + binary columns, round trip verified) and a Rust implementation with parity to
+   the Python harness (Abt-Buy R@1 0.675 vs 0.680).
+Not improved / negative results: native alternative VSA models (FHRR/HRR/BSC/SBC) were not better than MAP;
+level codes and learned encoders did not help; hybrid with a projected dense embedding only matches dense; no
+configuration beats a small dense model on Abt-Buy or boosting on AMLworld accounts. Honest status: the improved
+version is substantially better than the upstream-style baseline on the tasks tested, but it is not state of the
+art on accuracy against dense embeddings or tree models; its defensible edge is explainable, exact, fast retrieval.
+
+Open items: Python bindings for `HvIndex`; a complex/real-valued index variant so FPE records can use the two-stage
+path; real (non-synthetic) fraud data; multi-hop retrieval; larger AMLworld variants; incremental-update cost at
+scale; a user-facing example wiring `HvIndex` to a lance-csr graph table.
