@@ -174,6 +174,25 @@ impl Fpe {
         acc
     }
 
+    /// Joint record: bind the value phasors of all roles into one phasor,
+    /// `exp(i * sum_r sigma * theta_r * x_r)`. Inner products approximate the joint RBF kernel
+    /// `prod_r exp(-sigma^2 (x_r - y_r)^2 / 2)`, so features interact (the additive `record` has no
+    /// interactions). On the AMLworld account task this beat the additive record (see the plan).
+    pub fn joint<'a>(&self, feats: impl IntoIterator<Item = (&'a str, f32)>) -> CVec {
+        let mut phase = vec![0.0f32; self.dim];
+        for (role, x) in feats {
+            for (p, t) in phase.iter_mut().zip(self.thetas(role)) {
+                *p += self.sigma * t * x;
+            }
+        }
+        let mut out = CVec::zeros(self.dim);
+        for (i, p) in phase.iter().enumerate() {
+            out.re[i] = p.cos();
+            out.im[i] = p.sin();
+        }
+        out
+    }
+
     /// Mean of a set of records, a kernel mean embedding of the neighbours' feature distribution.
     pub fn mean(&self, items: &[CVec]) -> CVec {
         let mut acc = CVec::zeros(self.dim);
@@ -244,6 +263,38 @@ mod tests {
         let stranger = f.record([("a", 2.5), ("b", -2.0)]);
         assert!(m.cosine(&members[2]) > 0.8);
         assert!(m.cosine(&stranger).abs() < 0.15);
+    }
+
+    #[test]
+    fn joint_record_approximates_the_product_kernel() {
+        let f = Fpe::new(D, 6, 0.8);
+        let a = f.joint([("a", 0.0), ("b", 0.0), ("c", 0.0)]);
+        for (dx, dy, dz) in [
+            (0.0f32, 0.0, 0.0),
+            (0.5, 0.0, 0.0),
+            (0.5, 0.5, 0.5),
+            (1.0, -1.0, 0.5),
+        ] {
+            let b = f.joint([("a", dx), ("b", dy), ("c", dz)]);
+            let got = a.dot(&b) / D as f64;
+            let sq = f64::from(dx * dx + dy * dy + dz * dz);
+            let want = (-f64::from(0.8f32 * 0.8) * sq / 2.0).exp();
+            assert!(
+                (got - want).abs() < 0.04,
+                "d=({dx},{dy},{dz}) got={got} want={want}"
+            );
+        }
+    }
+
+    #[test]
+    fn joint_record_captures_interactions_the_additive_record_cannot() {
+        // (0, 1) and (1, 0) share both marginals, but the joint kernel treats them as far apart
+        let f = Fpe::new(D, 7, 2.0);
+        let x = f.joint([("a", 0.0), ("b", 1.0)]);
+        let y = f.joint([("a", 1.0), ("b", 0.0)]);
+        let same = f.joint([("a", 0.0), ("b", 1.0)]);
+        assert!(x.cosine(&same) > 0.999);
+        assert!(x.cosine(&y).abs() < 0.1);
     }
 
     #[test]

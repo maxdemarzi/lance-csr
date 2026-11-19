@@ -72,8 +72,8 @@ fn main() {
         for q in 0..queries {
             let target = (q * 7919 + 13) % n;
             let mut b = Bundle::zeros(dim);
-            for r in 0..keep {
-                b.add(&fact(r, recs[target][r]));
+            for (r, &v) in recs[target].iter().enumerate().take(keep) {
+                b.add(&fact(r, v));
             }
             for r in keep..keep + 2 {
                 b.add(&fact(r, next(&mut st) % VOCAB)); // distractors
