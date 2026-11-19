@@ -30,6 +30,7 @@ import aml_accounts as aa
 
 DIM = int(sys.argv[1]) if len(sys.argv) > 1 else 512
 SIGMAS = [float(x) for x in sys.argv[2].split(",")] if len(sys.argv) > 2 else [0.5, 1.0, 2.0]
+HOPS = int(sys.argv[4]) if len(sys.argv) > 4 else 1  # 2 adds 2-hop mean embeddings (out-out, in-in)
 MODE = sys.argv[3] if len(sys.argv) > 3 else "sum"  # sum = additive kernel over roles; prod = bind all roles (joint RBF)
 
 
@@ -76,9 +77,18 @@ def main():
     for sigma in SIGMAS:
         own = fpe_features(sigma)
 
+        if HOPS == 2:
+            out_full, in_full = (Aout @ own).astype(np.complex64), (Ain @ own).astype(np.complex64)
+
         def feats(idx):
-            out, inn = Aout[idx] @ own, Ain[idx] @ own  # neighbour means computed only for the rows we need
-            return np.hstack([own[idx].real, own[idx].imag, out.real, out.imag, inn.real, inn.imag])
+            if HOPS == 2:
+                out, inn = out_full[idx], in_full[idx]
+                out2, in2 = Aout[idx] @ out_full, Ain[idx] @ in_full
+                parts = [own[idx], out, inn, out2, in2]
+            else:
+                out, inn = Aout[idx] @ own, Ain[idx] @ own  # neighbour means computed only for the rows we need
+                parts = [own[idx], out, inn]
+            return np.hstack([x for p in parts for x in (p.real, p.imag)])
 
         for seed in (0, 1, 2):
             tr, te = train_test_split(np.arange(n), test_size=0.2, stratify=y, random_state=seed)
@@ -87,7 +97,7 @@ def main():
             sub = np.concatenate([tr[ytr == 1], np.random.default_rng(seed).choice(tr[ytr == 0], size=60000, replace=False)])
             lr = LogisticRegression(max_iter=400, C=0.1, class_weight="balanced").fit(feats(sub), y[sub])
             s = lr.decision_function(feats(te))
-            res.setdefault(f"fpe_{MODE}_lr sigma={sigma}", []).append((average_precision_score(yte, s), aa.topk_recall(yte, s)))
+            res.setdefault(f"fpe_{MODE}_h{HOPS}_lr sigma={sigma}", []).append((average_precision_score(yte, s), aa.topk_recall(yte, s)))
             if sigma == SIGMAS[0]:
                 for name, fit in (
                     ("lr_rawnb", lambda: LogisticRegression(max_iter=500, C=1.0, class_weight="balanced").fit(RN[tr], ytr)),

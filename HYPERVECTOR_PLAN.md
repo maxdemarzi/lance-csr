@@ -466,3 +466,10 @@ larger corpora.
   (0.070); it still trails boosting on own + neighbour-mean features (0.284 AP, 0.245 recall@1%). Cumulative
   encoder-level progress on this task for a linear readout of hypervectors: bucketed MAP 0.062 -> additive FPE
   0.186 -> joint-RBF FPE 0.225 AP (3.6x), with the gap to the best tabular model narrowed from 4.6x to 1.3x.
+- Joint-RBF FPE at D=1024 (AMLworld accounts, logistic head, 3 seeds): sigma 0.35: AP 0.226 / recall@1% 0.224;
+  sigma 0.5: 0.235 / 0.232; sigma 0.7: 0.229 / 0.237. Doubling D from 512 to 1024 gains about 1 point of AP (0.225 to
+  0.235), so the kernel approximation is nearly saturated; the plateau is about 0.23 AP against 0.284 for boosting
+  on own + neighbour-mean features. A 2-hop run (out-out and in-in mean embeddings added) is in progress.
+- Rust: `Fpe::joint` added to `crates/lance-csr-hv/src/fpe.rs` (2 more tests: product-kernel approximation and
+  interaction capture: (a=0,b=1) vs (a=1,b=0) have identical marginals but cosine under 0.1 in the joint space).
+  Crate: 26 tests pass, clippy clean.
