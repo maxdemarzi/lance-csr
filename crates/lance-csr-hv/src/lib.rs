@@ -8,6 +8,8 @@
 //! reproduced here, so symbols are drawn from a deterministic SplitMix64 stream instead.
 
 pub mod index;
+#[cfg(feature = "lance")]
+pub mod store;
 pub use index::{Hit, HvIndex};
 
 /// Default dimensionality used by the Python baseline.

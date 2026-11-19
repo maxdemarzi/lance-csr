@@ -6,4 +6,16 @@ publish = false
 description = "Hypervector (MAP) baseline encoder for lance-csr experiments (private, not published)"
 license = "Apache-2.0"
 
+[features]
+# Persist an HvIndex in a Lance dataset (pulls in lance and arrow).
+lance = ["dep:lance", "dep:arrow-array", "dep:arrow-schema", "dep:futures"]
+
 [dependencies]
+lance = { version = "14.0.2", optional = true }
+arrow-array = { version = "58.0.0", optional = true }
+arrow-schema = { version = "58.0.0", optional = true }
+futures = { version = "0.3", optional = true }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1.37", features = ["macros", "rt-multi-thread"] }

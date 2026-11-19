@@ -54,6 +54,30 @@ impl HvIndex {
         self.bundles.get(id)
     }
 
+    pub fn dim(&self) -> usize {
+        self.dim
+    }
+
+    /// Stored exact bundles, in id order.
+    pub fn bundles(&self) -> &[Bundle] {
+        &self.bundles
+    }
+
+    /// Stored binary copies, in id order.
+    pub fn bins(&self) -> &[Binary] {
+        &self.bins
+    }
+
+    /// Rebuild an index from persisted columns. The binary copies are taken as stored
+    /// (not recomputed) so a round trip is checked against what was written.
+    pub fn from_parts(dim: usize, bundles: Vec<Bundle>, bins: Vec<Binary>) -> Self {
+        assert_eq!(dim % 64, 0, "dim must be a multiple of 64");
+        assert_eq!(bundles.len(), bins.len());
+        assert!(bundles.iter().all(|b| b.dim() == dim));
+        assert!(bins.iter().all(|b| b.dim == dim));
+        Self { dim, bundles, bins }
+    }
+
     /// Search: take the `candidates` nearest by Hamming distance, re-rank them by exact cosine,
     /// return the best `k`. With `candidates >= len()` this equals an exact scan.
     pub fn search(&self, query: &Bundle, candidates: usize, k: usize) -> Vec<Hit> {

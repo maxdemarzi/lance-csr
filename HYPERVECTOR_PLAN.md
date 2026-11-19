@@ -420,3 +420,17 @@ larger corpora.
   boosting gets 0.143 / 0.170. Reading: learning the encoder gains only about 1 point of AP over a frozen one here
   and does not close the gap to boosting, while it costs the exact fact-level decomposition. So on this task encoder
   learning is not worth its explainability price, and the problem is the model class, not the encoder.
+- FPE bandwidth sweep finished (same setup, D=512 complex per component): sigma 8: AP 0.165 / recall@1% 0.183;
+  sigma 16: 0.186 / 0.193; sigma 32: 0.181 / 0.196. So the gain saturates around sigma 16 (about 3x the 0.062 of the
+  bucketed MAP readout and 2.7x the 0.070 of a linear model on raw features), but stays below boosting on the same
+  neighbour-mean features (0.284 AP, 0.245 recall@1%). A very narrow kernel (large sigma) means near-exact value
+  matching, so most of the benefit is probably from not quantising and from the random-feature expansion; a
+  D=1024 run at sigma 16 is in progress to see how much more dimension buys.
+- Lance persistence done (`crates/lance-csr-hv/src/store.rs`, cargo feature `lance`, optional deps lance 14.0.2 and
+  arrow 58): `store::save(&HvIndex, uri)` writes one row per record with `id` (UInt64), `bundle`
+  (FixedSizeList<Int32, dim>, the exact additive sum) and `binary` (FixedSizeBinary(dim/8), the thresholded copy);
+  `store::load(uri)` reads them back, ordered by id, taking the stored binary column as written. Tests: a 300-record
+  round trip asserts identical bundles, identical binary copies and identical `search` results before and after,
+  and a 20,000-row write spans multiple batches and spot-checks the last rows. 20 tests pass with `--features
+  lance`, clippy clean with `-D warnings`. Not yet done: persist next to other entity columns in an existing
+  lance-csr graph table, use Lance's own vector index on the binary column, Python bindings, Cypher access.

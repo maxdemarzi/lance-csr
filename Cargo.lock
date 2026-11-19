@@ -3993,6 +3993,14 @@ dependencies = [
 [[package]]
 name = "lance-csr-hv"
 version = "0.0.1"
+dependencies = [
+ "arrow-array",
+ "arrow-schema",
+ "futures",
+ "lance",
+ "tempfile",
+ "tokio",
+]
 
 [[package]]
 name = "lance-datafusion"
