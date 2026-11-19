@@ -388,3 +388,14 @@ larger corpora.
   one-copy-of-data story); (2) expose `search`/`attribute` through the PyO3 bridge; (3) reproduce the Abt-Buy
   numbers end to end through the Rust index to confirm parity with the Python harness; (4) scale test on a larger
   corpus (AMLworld accounts as records) for re-rank recall and latency; (5) only then consider a Cypher function.
+
+## SOTA candidate tests (started 2026-11-19; goal: an improved version, not just a reproduction)
+
+- VSA model comparison (`experiments/phase1/vsa_models.py`): identical IDF-weighted role-bound token facts, 3 seeds,
+  dimensions in real degrees of freedom (FHRR D=2048 complex = 4096 floats). Abt-Buy R@1 / MRR at 1024 and 4096:
+  MAP 0.656 / 0.744 and 0.680 / 0.768; FHRR 0.647 / 0.737 and 0.677 / 0.768; HRR 0.636 / 0.728 and 0.669 / 0.761;
+  BSC (binary) 0.521 / 0.606 and 0.624 / 0.712; SBC (64-slot blocks, untuned) 0.434 / 0.513 and 0.468 / 0.553.
+  DBLP-ACM (saturated) all 0.982 to 0.983 at both sizes. Reading: MAP is the best or tied-best algebra here, FHRR
+  and HRR are within 0.3 to 2 points, native binary codes cost 4 to 13 points but are 32x smaller, and sparse block
+  codes did poorly at this block size (not tuned; fewer facts per block or smaller blocks might help). So switching
+  the algebra is not where accuracy comes from; MAP (what upstream uses) stays the default and binary is an index.
