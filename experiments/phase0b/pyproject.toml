@@ -1,0 +1,8 @@
+[project]
+name = "phase0b"
+version = "0.0.0"
+requires-python = ">=3.13"
+dependencies = ["numpy", "scikit-learn", "scipy"]
+
+[tool.uv]
+package = false

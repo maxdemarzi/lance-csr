@@ -199,3 +199,20 @@ Phase 0 -> Phase 1 harness -> baseline numbers -> items 1, 3, 2 -> re-measure ->
 - Phase 0 status: reference reproductions done (`hrr-map-similarity`, `bundling-capacity`). Still open:
   reproduce the 26-person demo, which needs Ollama (`nomic-embed-text`) and Lance, and the TUDataset
   encoder sanity check (Phase 0b).
+- 2026-11-19: Phase 0b run (`experiments/phase0b/graphhd_check.py`). GraphHD per arXiv 2205.07826
+  (bipolar, PageRank-rank ids with 10 iterations, bind edges, majority-bundle graph, class bundle, cosine),
+  10-fold stratified CV x 3 repeats, against our own 1-WL + linear SVM baseline (degree-initialised, 3 iterations).
+  Mean accuracy (GraphHD at 1024 / 4096 / 10000 dims; WL-SVM; majority class):
+  MUTAG 0.869 / 0.862 / 0.872; 0.865; 0.665.
+  PROTEINS 0.715 / 0.727 / 0.727; 0.727; 0.596.
+  IMDB-BINARY 0.665 / 0.663 / 0.668; 0.720; 0.500.
+  Reading: the HDC encoder works (well above majority, near the kernel baseline on MUTAG and PROTEINS,
+  below it on IMDB-BINARY) and gains from dimension are small beyond ~1,024-4,096, consistent with the
+  Phase 0 sweep. Caveats: the GraphHD paper gives accuracy only in a figure (no table) and VS-Graph also
+  gives none in text, so I could NOT compare against exact published numbers; the check is against our own
+  baseline and the papers' qualitative claims (GraphHD comparable to GNNs/kernels, kernels better on NCI1/ENZYMES).
+  Tie rule, rank tie-break and WL details are my choices. NCI1, DD and PTC_FM were not obtained (official
+  host did not resolve; mirror lacks them). Datasets are Hugging Face mirrors with unknown license:
+  internal only (see DATASETS.md).
+- Phase 0b status: encoder sanity check passed on 3 of the 5 planned sets. Next: Rust baseline crate
+  scaffold (`crates/lance-csr-hv`) and the Phase 1 harness skeleton.
