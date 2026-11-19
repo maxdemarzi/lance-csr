@@ -39,6 +39,25 @@ upstream merges stay clean.
   numbers, e.g. ~50% all-pairs false positives at 40,000 records / 2,048 dims).
 - Exit criterion: baseline reproduces their numbers within noise. If not, record the gap.
 
+**Baseline spec, confirmed from `graph-to-hypervectors/src/graph_to_hypervector` source**
+(read 2026-11-19; the Rust baseline must match this exactly):
+- TorchHD MAP, `DIMENSIONS = 4096`, `SEED = 2026`.
+- Symbols (roles and values) are random bipolar vectors, deterministic per `(SEED, namespace, value)`
+  via the first 8 bytes of SHA-256 seeding a torch Generator. Values are lower-cased with
+  spaces replaced by underscores; synonyms are NOT merged.
+- Fact = `bind(role, value)` (element-wise multiply). Node = unthresholded `multiset` sum of
+  facts; list-valued `interests` binds each item to the singular `interest` role.
+- Edge = `bundle([src, permute(rel, 1), permute(tgt, 2)])` (right cyclic shift).
+- Path = 5 positions (node, edge, node, edge, node) shifted 0..4.
+- Two-edge path at query time = `bundle([first, permute(second, 2)]) - permute(shared, 2)`
+  (subtract the shared node once; exact only for unthresholded sums).
+- Retrieval = cosine similarity. Optional semantic mode replaces the value vectors for the
+  `interest` and `type` roles with projected text embeddings.
+- Scale gap: the query path enumerates all connected edge pairs in Python
+  (`to_arrow().to_pylist()`), with no index. It is a teaching implementation, so baseline
+  latency numbers from it are not representative of what the Rust version can do. Report
+  accuracy parity separately from speed.
+
 ### Phase 0b: Encoder sanity check (small, 1-2 days)
 Purpose: validate that our HDC implementation is sound against the published HDC literature,
 not to produce a headline result. Flat-vector classification (ISOLET, MNIST, UCI) is
@@ -157,3 +176,18 @@ Each is an experiment with a hypothesis and an ablation. Ordered by expected val
 
 ## Suggested order
 Phase 0 -> Phase 1 harness -> baseline numbers -> items 1, 3, 2 -> re-measure -> items 7, 6 -> decide.
+
+## Progress log
+
+- 2026-11-19: Toolchain ready (uv, cargo 1.96.0, protoc 36.2 via winget). `cargo check -p lance-csr`
+  passes (9m11s cold). Python 3.12 is system default; HDC repos need 3.13, which uv fetches itself.
+- 2026-11-19: Baseline spec confirmed from `graph-to-hypervectors` source (see Phase 0).
+- 2026-11-19: Reproduced `hrr-map-similarity` (20-record tea set, 5 seeds). Mean cosine agreement with
+  the exact source similarity, by dimension (HRR / MAP): 512: 0.971 / 0.976; 1024: 0.985 / 0.987;
+  2048: 0.993 / 0.994; 4096: 0.997 / 0.997; 8192: 0.998 / 0.999; 10000: 0.998 / 0.999.
+  Gains flatten after about 4,096 dims, and MAP is slightly ahead of HRR at every size.
+  Caveat: 20 records and one dataset; this measures fidelity to a source similarity, not retrieval
+  accuracy on labeled matches. Windows note: scripts need `PYTHONUTF8=1` or the final table
+  print crashes on cp1252 (data is written before the crash).
+- Pending: `bundling-capacity` reproduction (running), compare to published `results/scale`
+  (original copy kept in `results_original_published/` in the reference clone).
