@@ -240,3 +240,20 @@ Phase 0 -> Phase 1 harness -> baseline numbers -> items 1, 3, 2 -> re-measure ->
   Reading: (1) Abt-Buy is the discriminating set, DBLP-ACM is not; (2) the first concrete improvement target is
   fact weighting (IDF) and token normalisation, which is cheap and should close most of the gap to TF-IDF;
   (3) no dense-embedding control yet (needs a local embedding model: sentence-transformers download or Ollama).
+- 2026-11-19: Phase 1 second cut: added IDF-weighted MAP (weight = ln(N/df) per (field, token) fact, 3 seeds) and a
+  dense-embedding control (`BAAI/bge-small-en-v1.5` via fastembed, ONNX, concatenated fields, cosine).
+  Abt-Buy R@1 / R@5 / MRR: MAP baseline D=10000 0.596 / 0.840 / 0.702; TF-IDF 0.662 / 0.883 / 0.761;
+  MAP+IDF D=4096 0.680 / 0.875 / 0.768 and D=10000 0.684 / 0.885 / 0.774; dense bge-small 0.781 / 0.956 / 0.857.
+  DBLP-ACM (saturated): MAP+IDF 0.982-0.983 R@1, slightly below unweighted MAP (0.988); dense 0.982; TF-IDF 0.984.
+  Reading: IDF weighting closes the whole lexical gap (MAP+IDF about equals or slightly beats TF-IDF on Abt-Buy),
+  which is the expected result since a bound-token bundle with IDF weights is roughly a random projection of a
+  TF-IDF vector. But a small dense model is clearly ahead on the discriminating set (+10 points R@1 over
+  MAP+IDF), because it captures semantics that random symbols cannot. So on matching accuracy alone the
+  hypervector approach does NOT beat dense embeddings here; that was the open question in the Phase 3 rules and
+  this is the first real evidence on it. One model, one dataset pair, unweighted/untuned MAP, no semantic
+  value projection, no reranker, single dense model size: treat as a first reading, not a verdict.
+- Implication for the plan: the accuracy claim must come from structure the dense model cannot see (graph
+  context, multi-hop, explainability), or from a hybrid (semantic projection into MAP, which upstream already
+  does for some roles). Next experiments: (1) project dense embeddings into the MAP space for the free-text
+  fields and keep role-bound categorical facts exact; (2) measure explanation under perturbation (typos,
+  synonyms) where exact-token decomposition no longer holds; (3) move to AMLworld, where graph context exists.

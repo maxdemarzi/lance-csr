@@ -50,8 +50,10 @@ def read(path, fields):
 
 def load(name):
     cfg = DATASETS[name]
-    lid, lfacts, _ = read(*cfg["left"])
-    rid, rfacts, _ = read(*cfg["right"])
+    lid, lfacts, lrows = read(*cfg["left"])
+    rid, rfacts, rrows = read(*cfg["right"])
+    ltext = [" . ".join((r.get(f) or "") for f in cfg["left"][1]) for r in lrows]
+    rtext = [" . ".join((r.get(f) or "") for f in cfg["right"][1]) for r in rrows]
     with open(DATA / cfg["mapping"], encoding="latin-1", newline="") as f:
         pairs = [tuple(r) for r in csv.reader(f)][1:]
     ridx = {k: i for i, k in enumerate(rid)}
@@ -60,7 +62,7 @@ def load(name):
     for a, b in pairs:
         if a in lidx and b in ridx:
             truth.setdefault(lidx[a], set()).add(ridx[b])
-    return lfacts, rfacts, truth
+    return lfacts, rfacts, truth, ltext, rtext
 
 
 def ranks_from_sim(sim, truth):
@@ -134,6 +136,40 @@ def hdc_sim(lfacts, rfacts, dim, seed):
     return norm(L) @ norm(R).T, cb, L, R
 
 
+def hdc_idf_sim(lfacts, rfacts, dim, seed, power=1.0):
+    """MAP with each fact weighted by idf**power (fact = (field, token))."""
+    import math
+    from collections import Counter
+
+    df = Counter()
+    for s in lfacts + rfacts:
+        df.update(s)
+    n = len(lfacts) + len(rfacts)
+    w = {k: (math.log(n / c) ** power) for k, c in df.items()}
+    cb = MapCodebook(dim, seed)
+
+    def enc(facts):
+        out = np.zeros((len(facts), dim), dtype=np.float32)
+        for i, s in enumerate(facts):
+            for role, tok in s:
+                out[i] += w[(role, tok)] * cb.fact(role, tok)
+        n_ = np.linalg.norm(out, axis=1, keepdims=True)
+        return out / np.where(n_ == 0, 1, n_)
+
+    return enc(lfacts) @ enc(rfacts).T
+
+
+def dense_sim(ltext, rtext, model="BAAI/bge-small-en-v1.5"):
+    from fastembed import TextEmbedding
+
+    emb = TextEmbedding(model_name=model)
+    a = np.array(list(emb.embed(ltext)), dtype=np.float32)
+    b = np.array(list(emb.embed(rtext)), dtype=np.float32)
+    a /= np.linalg.norm(a, axis=1, keepdims=True)
+    b /= np.linalg.norm(b, axis=1, keepdims=True)
+    return a @ b.T
+
+
 def explanation_proxy(lfacts, rfacts, sim, truth, cb, L, R, limit=500):
     """For correct top-1 pairs: recovered shared facts (contribution > D/2) vs true shared facts."""
     tp = fp = fn = 0
@@ -161,7 +197,7 @@ def explanation_proxy(lfacts, rfacts, sim, truth, cb, L, R, limit=500):
 
 def main(names):
     for name in names:
-        lfacts, rfacts, truth = load(name)
+        lfacts, rfacts, truth, ltext, rtext = load(name)
         print(f"\n== {name}: {len(lfacts)} left, {len(rfacts)} right, {len(truth)} matched left records")
         print("tfidf        ", summarize(ranks_from_sim(tfidf_sim(lfacts, rfacts), truth)))
         for dim in (1024, 4096, 10000):
@@ -172,6 +208,11 @@ def main(names):
             mean = {k: float(np.mean([s[k] for s in seeds])) for k in ("r1", "r5", "mrr")}
             sd = {k: float(np.std([s[k] for s in seeds])) for k in ("r1",)}
             print(f"hdc_map D={dim:<5}", {k: round(v, 4) for k, v in mean.items()}, "r1_sd", round(sd["r1"], 4))
+        for dim in (4096, 10000):
+            seeds = [summarize(ranks_from_sim(hdc_idf_sim(lfacts, rfacts, dim, sd), truth)) for sd in (0, 1, 2)]
+            mean = {k: round(float(np.mean([x[k] for x in seeds])), 4) for k in ("r1", "r5", "mrr")}
+            print(f"hdc_map+idf D={dim:<5}", mean)
+        print("dense bge-small", summarize(ranks_from_sim(dense_sim(ltext, rtext), truth)))
         sim, cb, L, R = hdc_sim(lfacts, rfacts, 4096, 0)
         print("explanation proxy (hdc_map D=4096, seed 0):", explanation_proxy(lfacts, rfacts, sim, truth, cb, L, R))
 
