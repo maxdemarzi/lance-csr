@@ -399,3 +399,24 @@ larger corpora.
   and HRR are within 0.3 to 2 points, native binary codes cost 4 to 13 points but are 32x smaller, and sparse block
   codes did poorly at this block size (not tuned; fewer facts per block or smaller blocks might help). So switching
   the algebra is not where accuracy comes from; MAP (what upstream uses) stays the default and binary is an index.
+- Fractional power encoding (`experiments/phase2/aml_numeric_fpe.py`, AMLworld HI-Small accounts, same split and
+  metric as before; FHRR space, D=512 complex per component, own + mean-out + mean-in = 3,072 real features; roles
+  random phasors; value(x) = exp(i * sigma * theta * x) on standardised log features; logistic regression head with
+  a 60k-negative subsample; 3 seeds). AP / recall@1%: sigma 0.5: 0.095 / 0.129; 1: 0.107 / 0.136; 2: 0.121 / 0.149;
+  4: 0.140 / 0.168; 8: 0.165 / 0.183 (still rising at the widest setting; sigma 16 and 32 queued). Comparators:
+  logistic regression on standardised log features with neighbour means (30 features) 0.070; boosting on own log
+  features 0.209; boosting on own + neighbour-mean log features 0.284 / 0.245. Previous hypervector readouts:
+  bucketed MAP + logistic regression 0.062, prototype 0.038. Reading: replacing quantised random codes with FPE
+  roughly triples the hypervector linear-readout AP (0.062 to 0.165 at sigma=8) and beats a linear model on the raw
+  features by 2.4x, because the random-phase features act as a random Fourier (kernel) expansion that gives a linear
+  head non-linear capacity. That is a real, encoding-level improvement over upstream's categorical/bucket approach.
+  But it still trails boosting on the same information (0.284), so the hypervector pipeline remains well behind a tree
+  model for this task. Neighbour-mean features helped boosting too (0.209 to 0.284, +36%), confirming graph context
+  matters, and confirming that a simple tabular model can use it.
+- Learned encoder, TrainableHD-style ceiling (`experiments/phase2/aml_learned_encoder.py`, same account task, input =
+  the 400 bucket-histogram features, encoder dim 1024, 60k-negative subsample, 3 seeds): frozen random encoder +
+  prototype readout AP 0.036 / recall@1% 0.049; frozen encoder + logistic regression 0.081 / 0.115; learned encoder
+  (one hidden tanh layer of 1024 trained jointly with the head, early stopping) 0.090 / 0.125. On the same inputs
+  boosting gets 0.143 / 0.170. Reading: learning the encoder gains only about 1 point of AP over a frozen one here
+  and does not close the gap to boosting, while it costs the exact fact-level decomposition. So on this task encoder
+  learning is not worth its explainability price, and the problem is the model class, not the encoder.
