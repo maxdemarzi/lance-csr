@@ -42,9 +42,11 @@ runs out of disk or hits the PDB limit, build with `CARGO_PROFILE_TEST_DEBUG=0 C
   binary-quantization-plus-rescoring practice, not a new technique.
 - Updates: one fact edit costs about 15 us at D=4096 (replace a record about 16 us, tombstone about 2 ns); adding one example
   to a class memory costs 1.4 to 2 us against 15 to 27 ms to refit logistic regression.
-- Explanations: contributions sum exactly to the dot product; top-3 attribution precision 0.98 to 0.99 under typos at about
-  0.5 ms per pair, versus 0.88 to 0.93 at 600 to 1,160 ms per pair for leave-one-token-out occlusion of a dense model (with
-  caveats listed in the plan: the test favours exact-token methods and the occlusion baseline is unweighted).
+- Explanations: contributions sum exactly to the dot product and cost about 0.5 ms per pair, against 600 to 1,160 ms for leave-one-token-out
+  occlusion of a dense model. In a deletion-curve test (150 Abt-Buy pairs, both scorers, random baseline) the exact attribution was 10.8x
+  random under the hypervector model and 4.2x under the dense model, but a trivial lexical baseline (shared tokens ranked by IDF) was
+  about as good (10.2x and 4.2x) and dense occlusion was best under the dense scorer: the benefit is exactness and cost, not a more
+  faithful ranking than a simple baseline. (An earlier top-3-precision proxy that favoured exact-token methods overstated the gap.)
 - Accuracy against baselines: IDF-weighted facts match TF-IDF-class retrieval, but a small dense model is 3 to 10 points ahead
   on product matching (Abt-Buy, WDC); on AMLworld accounts a rank-transformed FPE encoder with a linear head reaches 87 to 93%
   of boosting's average precision; on Elliptic it ties tuned boosting on average precision (0.803 vs 0.796 to 0.797) but is

@@ -963,3 +963,35 @@ are documented (HyperEmbed and others) but I found no direct accuracy comparison
      `transform / transform_many`. Tests (3 new files-worth, 9 total) cover exact add/remove restoration, update, tombstones and
      compaction, scaler normality and monotonicity, complex-index recovery of noisy copies with and without centring, and input
      validation. This closes the "Python bindings for ComplexIndex, QuantileScaler and the incremental-update methods" item.
+
+5. Entity-resolution rank fusion and cross-encoder re-rank, Abt-Buy (`experiments/phase1/er_fusion.py`; 3 codebook seeds for hypervector
+   rows; cross-encoder = Xenova/ms-marco-MiniLM-L-6-v2, a general passage re-ranker not trained for product matching, applied to the
+   hybrid's top 10). Recall@1 / MRR: dense 0.7808 / 0.8572; TF-IDF 0.6623 / 0.7610; hdc_idf 0.6799 / 0.7677; projected hybrid (beta 2)
+   0.7925 / 0.8629; RRF(hdc_idf, dense) 0.7342 / 0.8189; RRF(tfidf, dense) 0.7317 / 0.8199; RRF(hdc_idf, tfidf, dense) 0.7228 / 0.8086;
+   cross-encoder re-rank of the hybrid top-10 0.7428 / 0.8316. Reading: on Abt-Buy rank fusion is WORSE than dense alone (-4.7 to -5.8
+   points) because it gives the weaker lexical retriever equal say, and the off-the-shelf cross-encoder hurts (-5 points versus the hybrid);
+   the score-level random-projection hybrid is the only fusion that beats dense (+1.2 points, within noise). So the literature's
+   'hybrid with RRF' default did not transfer to this dataset; DBLP-ACM (saturated at about 0.98) pending. A fine-tuned cross-encoder was not
+   tried.
+6. Deletion-curve explanation test (`experiments/phase1/explain_aopc.py`; Abt-Buy, 150 pairs where the dense model ranks the match first;
+   delete the top-k query tokens, k = 1..5, measure the score drop; each curve scored under BOTH the hypervector cosine and the dense
+   cosine; random order averaged over 5 permutations as the null). AOPC (mean drop over k) and multiple of the random baseline:
+     scored by the hypervector model: hdc_exact 0.1724 (10.8x), idf_overlap 0.1632 (10.2x), dense_occlusion 0.1240 (7.8x), random 0.0160
+     scored by the dense model:       dense_occlusion 0.1263 (5.6x), hdc_exact 0.0951 (4.2x), idf_overlap 0.0939 (4.2x), random 0.0225
+   Reading: every attribution beats random by a wide margin, and each method does best under its own scorer. The hypervector exact
+   decomposition is NOT better than a trivial lexical baseline (shared tokens ranked by IDF): 0.1724 vs 0.1632 under its own model and
+   0.0951 vs 0.0939 under the dense model. So the earlier top-3-precision numbers (0.98 to 0.99 vs 0.88 to 0.93) overstated the benefit;
+   what the decomposition buys is exactness by construction and near-zero cost (0.5 ms per pair against 600 to 1,160 ms for occlusion),
+   not a more faithful ranking than a cheap baseline. Caveats: one dataset, 150 pairs, word-level deletion creates out-of-distribution
+   text for the dense model, no normalisation against an oracle (greedy) deletion order, no human-judged explanations.
+7. LanceDB native Hamming index as the first stage (`experiments/phase2/lance_hamming_index.py`; lancedb 0.41.0; 2,077,023 real account
+   vectors, median-centred 512-bit codes packed to 64 bytes in a fixed-size uint8 vector column; IVF_FLAT, Hamming metric, 1,441
+   partitions, build 146 s; K = 200 candidates re-ranked by exact cosine; 100 queries). Top-1 recall / overlap@10 / ms per query:
+   exhaustive numpy scan 1.00 / 0.82 / 419.8; LanceDB nprobes=1 0.97 / 0.63 / 83.5; nprobes=5 1.00 / 0.82 / 89.7; nprobes=20 1.00 / 0.83 /
+   120.5; nprobes=50 1.00 / 0.83 / 150.7. Reading: LanceDB's approximate index reproduces the exhaustive scan's candidate quality from 5
+   probed partitions on, so the 'LanceDB RaBitQ or Hamming index as first stage' lead is viable with our existing binary column format.
+   The latency comparison is NOT a fair measure of the benefit: the baseline is a numpy float matmul (our Rust brute-force Hamming pass is
+   much faster, roughly 16 million comparisons per second per thread, i.e. around 100 to 200 ms for 2 million codes), the machine was shared
+   with several other jobs, and LanceDB's latency includes its Python round trip. The honest reading is parity with a tuned brute-force
+   pass at this scale and a better scaling story beyond it, not a 4.7x speedup. IVF_RQ (RaBitQ) was not tested because its docs recommend
+   it for larger dimensions than our 512 bits.
