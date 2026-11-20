@@ -1159,3 +1159,12 @@ Item 5 at HI-Medium (2,077,023 accounts), D=256, ONE seed (0), same MLP head: lo
 (reduced grid, one seed) was 0.391 / 0.279. So with a nonlinear head the encoder matches tuned boosting on HI-Medium within noise (a 0.004 AP difference
 on a single seed is not a ranking), reversing the earlier 76% figure, which was a logistic-head limit. Caveats: one seed, untuned MLP versus a 2-point
 boosting grid, synthetic data. A fair statement is "tied", not "better".
+
+Item 3 (GNN baselines on AMLworld accounts), HI-Small, `experiments/phase2/aml_gnn.py`, same features and splits, 2 seeds, plain-PyTorch full-batch GraphSAGE
+(2 layers, hidden 128, dropout 0.3, 150 epochs, epoch picked on validation AP, NOT otherwise tuned):
+  GraphSAGE undirected mean aggregation: AP 0.077 / recall@1% 0.101
+  GraphSAGE with separate out / in aggregation: AP 0.116 / recall@1% 0.151
+For comparison, same task: tuned boosting 0.291, encoder + MLP head 0.28, encoder + logistic head 0.25. The GNNs are far behind everything else here;
+direction-aware aggregation helps a lot (0.077 to 0.116), which matches the encoder keeping out/in separate. Caveat: one untuned configuration per GNN
+and 2 seeds; a tuned or deeper/wider GNN, or one using edge features (amounts, timestamps), could do much better, so this shows only that a plain node-feature
+GNN is not a strong baseline on this task, not that GNNs cannot do it. HI-Medium was not run (about 25 minutes per HI-Small model already).
