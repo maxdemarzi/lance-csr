@@ -719,3 +719,12 @@ Experiments run because of this review:
   93%, on the same inputs; it was 79% before). So the rank transform helps the hypervector encoder on both real-label (Elliptic)
   and synthetic (AMLworld) data, by far more on Elliptic. Caveat: the transform is fitted on all accounts (unsupervised, no labels),
   not on the training split only; single split protocol of earlier runs; boosting not tuned here.
+- Rust rank scaler (`crates/lance-csr-hv/src/scaler.rs`, `QuantileScaler`): fit on one feature's training values
+  (`n_quantiles` knots, clip), `transform` maps a value through the empirical CDF (mid-rank for ties, linear interpolation
+  between knots) and Acklam's inverse normal CDF, clipped; constant columns map to 0, non-finite inputs to 0. 5 tests: inverse
+  normal against known values (0.975 -> 1.95996, 0.001 -> -3.0902), output of a heavy-tailed log-uniform input has mean within
+  0.05 of 0 and std within 0.05 of 1, monotone with ties together, safe on constant/out-of-range/NaN, and a kernel test showing
+  200 and 2,000 (log-uniform amounts) are separated after rank scaling (FPE cosine < 0.3 at sigma 2) but stay close under a plain
+  z-score (> 0.6). One of my first versions of that last test used the wrong sigma and failed; I computed the expected cosine
+  by hand (about 0.72) before changing it, rather than loosening the bound blindly. Crate: 38 tests with default features,
+  clippy clean (`cargo clippy -p lance-csr-hv --all-targets -- -D warnings`).

@@ -10,11 +10,13 @@
 pub mod cindex;
 pub mod fpe;
 pub mod index;
+pub mod scaler;
 #[cfg(feature = "lance")]
 pub mod store;
 pub use cindex::{CHit, ComplexIndex};
 pub use fpe::{CVec, Fpe};
 pub use index::{Hit, HvIndex};
+pub use scaler::QuantileScaler;
 
 /// Default dimensionality used by the Python baseline.
 pub const DEFAULT_DIM: usize = 4096;
