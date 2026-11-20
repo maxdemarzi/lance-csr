@@ -1132,3 +1132,17 @@ Items still OPEN or only partly closed (none is hidden elsewhere in this file):
 9. Licence verification for Elliptic, WDC, the cleaned TU mirror and the Kaggle AMLworld page (results from them stay internal), and attribution if
    anything built on Leipzig (CC BY 4.0), IBM AMLworld (CDLA-Sharing-1.0) or MetaQA (CC BY 3.0) is ever published.
 10. Evidence of buyer demand: the explainability need is described by vendors, not measured, and no HDC commercial deployment was found.
+
+## Open-item work, 2026-11-20
+
+Item 7 (persisted edits) CLOSED for the dense index: `save` now writes a `deleted` column (tombstones persist, ids stay stable; old datasets without
+the column load as all-live) and `append_new(index, uri, already_saved)` appends only new rows. Limits: `append_new` does not write tombstones or
+in-place updates of rows already saved (use `save`), and the complex index has no equivalent yet; LanceDB's Hamming/RaBitQ index is still not
+integrated. 45 tests pass (lance feature), clippy clean.
+
+Item 6 (threshold rules) partly closed, Elliptic, `experiments/phase3/elliptic_thresh2.py`, one run, test F1 (oracle on test: FPE 0.795, boosting 0.805):
+  FPE:      isotonic+EM 0.742-0.744 | Platt+EM 0.764 | beta+EM 0.764 | 50 / 200 / 1000 labelled test examples: 0.759 / 0.777 / 0.791
+  boosting: isotonic+EM 0.788       | Platt+EM 0.789 | beta+EM 0.789 | 50 / 200 / 1000 labelled test examples: 0.768 / 0.785 / 0.800
+So a smoother calibrator (Platt or beta) is better than isotonic for the encoder: the gap to boosting after thresholding narrows from about 0.045 to
+0.025 F1. The few-label rule is a different information setting (needs labels in the deployment window); about 200 labels is enough to be within
+0.02 of the oracle. Still one dataset and one split; EM can fail under other shifts.
