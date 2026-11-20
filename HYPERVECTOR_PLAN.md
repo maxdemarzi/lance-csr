@@ -995,3 +995,19 @@ are documented (HyperEmbed and others) but I found no direct accuracy comparison
    with several other jobs, and LanceDB's latency includes its Python round trip. The honest reading is parity with a tuned brute-force
    pass at this scale and a better scaling story beyond it, not a 4.7x speedup. IVF_RQ (RaBitQ) was not tested because its docs recommend
    it for larger dimensions than our 512 bits.
+
+Literature round 3b (search snippets only; most sources are vendor blogs or press releases):
+- Explainable retrieval demand. Vendor and commentary sources (Squirro, Dataiku, CIO.com, CX Today, Progress, Sphere) say regulated teams
+  are being asked for a record of what was RETRIEVED for an answer, not just what the model cited: logging of who asked, what was
+  retrieved (including documents fetched and then discarded), model and configuration versions, tamper-evident storage, and
+  retrieval-time access control. One finance guide ties this to the EU AI Act Article 12 logging duty and to GDPR Article 22 / ECOA
+  adverse-action explanations, and reports high-risk obligations deferred from August 2026 to December 2027 pending formal adoption (I did
+  not verify the timeline against an official source). Reading: the 'why was this record retrieved' need is plausible and is stated as an
+  emerging expectation, but the evidence is marketing and commentary, not regulator guidance or measured buyer demand; and an audit
+  trail (what was retrieved) is a different artefact from a per-fact attribution, which our layer provides.
+- Hyperdimensional computing in industry: no HDC-specific company, product or production deployment found; results were about
+  neuromorphic hardware in general (BrainChip AKD1500 availability claims conflict on dates; Innatera Series A; Intel and IBM no
+  general-purpose commercial chip per one source; market-size figures from press releases are unreliable).
+- LanceDB indexing facts: IVF_RQ is RaBitQ at 1 bit per dimension and needs dimension divisible by 8; its docs prefer IVF_PQ for
+  dimension <= 256; Hamming search runs on packed fixed-size binary vectors through IVF_FLAT (dimension a multiple of 8); a July 2026
+  post reports 5-bit IVF_RQ at 96.2% recall@10 without refinement (vendor figure). Our `binary` column already has the packed format.
