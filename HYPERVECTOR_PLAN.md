@@ -754,3 +754,28 @@ Experiments run because of this review:
   recover about 80% of the exact top-10. This partly qualifies the earlier synthetic result (recall 1.00 at K = 10 on random,
   well-separated planted records) and the Abt-Buy result (K = 50 within 0.3 points on top-1). Caveats: 100 queries, one dimension,
   synthetic transactions, ground truth by cosine on the encoding itself (not by downstream usefulness).
+
+## Status after the evidence-gap and literature round (2026-11-19)
+
+Closed since the previous open-items list: incremental updates (Rust API, tests, cost measured); Python bindings for `HvIndex`;
+graph demo; `ComplexIndex` scale test and persistence; real-data fraud (Elliptic, with a fair tuning protocol); larger AMLworld
+(HI-Medium, 2.08 million accounts); NCI1 / DD / PTC_FM (cleaned mirror versions only, not comparable to the literature); WDC
+Products; two-stage recall on real clustered vectors; literature round 2 with four literature-driven experiments (Nystrom: tie;
+directed VS-Graph: wins at 1 to 2 examples per class; quantile transform: large gain on Elliptic, +9% on AML; binary
+quantization: already standard practice).
+
+Still open or only partly closed:
+1. Multi-hop retrieval on real data (MetaQA unobtainable here; Google Drive returns 401). Not tested.
+2. Python bindings for `ComplexIndex`, `QuantileScaler` and the incremental-update methods (only `HvIndex` search / attribute /
+   add are bound).
+3. TUDataset standard splits (the official host does not resolve here; results use the cleaned mirror).
+4. Thresholded decisions: the FPE encoder ties tuned boosting on AP on Elliptic but is behind on F1 (0.674 vs 0.751 to 0.761);
+   calibration or threshold fixes were not tried.
+5. Boosting and baselines on the AML tasks were not tuned (Elliptic's boosting was); the FPE side was tuned only over sigma and C.
+6. GNN baselines were never run (the GraphHD / HDGL / VS-Graph papers compare against GCN / GAT / GIN; we compared against our own
+   WL kernel and boosting only).
+7. Real (non-synthetic) transaction data beyond Elliptic's Bitcoin graph; AMLworld is synthetic.
+8. The Rust crate has no ANN structure (brute-force Hamming pass) and no persisted-update path (edits are in memory).
+9. Quantile scaler is not yet wired into a Rust end-to-end example (the Python experiments use it; Rust only has the tested unit).
+10. Licenses for Elliptic, WDC, the cleaned TU mirror and the Kaggle AMLworld page remain unverified; results from them are for
+    internal use only (see DATASETS.md).
