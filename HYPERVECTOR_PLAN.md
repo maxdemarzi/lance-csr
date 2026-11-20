@@ -1244,3 +1244,13 @@ only marginally better than a lexical IDF baseline under its own model (about 5 
 Relation-path prediction (`metaqa_relpred.py`): seeds 2 and 4 completed first. Seeds 1 and 3 crashed on two question types (`imdbrating`, `imdbvotes`; 292 and
 110 questions in the whole set) that were missing from the entity-to-relation map; they never appeared in the seed-0 sample. The map was fixed in
 metaqa_eval.py and those seeds were rerun.
+
+Relation-path prediction, seeds 1 to 4 (after the map fix), mean answer F1 on paraphrased (ntm) test questions: 1-hop tfidf 0.895, hdc_retrain 0.874, hdc_proto 0.868,
+dense 0.856; 2-hop dense 0.797, tfidf 0.789, hdc_retrain 0.727, hdc_proto 0.724; 3-hop dense 0.954, tfidf 0.917, hdc_retrain 0.850, hdc_proto 0.835. On the
+template (vanilla) questions all are 0.96 to 1.00. So the earlier conclusion holds across seeds: the hypervector classifier trails TF-IDF by 2 to 8 points
+on paraphrased questions (hdc_retrain is 2 to 7 points behind), and trails the dense classifier by 6 to 10 points at 2 to 3 hops.
+
+Ensemble control, HI-Small, 3 seeds: boosting retrained on train + validation (the control for the stack's extra labels) 0.299 (sd 0.005) / recall@1% 0.262;
+stack 0.315 (sd 0.008) / 0.277; encoder 0.274; boosting on train only 0.291; rank average 0.295. The stack beats the train + validation boosting on every seed
+(by 0.016, 0.012, 0.021 AP, about 2 seed standard deviations), so about 60% of the original +0.024 survives the control. A real but modest complementary
+effect on synthetic data; the HI-Medium ensemble has no control run yet. Item 8 (repeats for linking, explanation test, relation prediction) is CLOSED.
