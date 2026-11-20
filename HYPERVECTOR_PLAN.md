@@ -670,3 +670,22 @@ Experiments run because of this review:
 - MetaQA / multi-hop retrieval on real data: NOT closed. The only source (Google Drive) returns 401 to the CLI and the
   Hugging Face copies lack the knowledge base. Multi-hop retrieval therefore remains untested on real data; the only
   evidence is the baseline's exact path-composition identity (unit-tested) and the pattern-type graph results.
+- Elliptic, fairer tuning (`experiments/phase3/elliptic_tune.py`, `elliptic_gbm_tune.py`; internal use only; same temporal
+  split train 1-29 / validate 30-34 / test 35-49; configuration chosen by VALIDATION average precision only). The earlier
+  FPE numbers (best AP 0.559) used clipped z-scores on heavy-tailed features; with a quantile (rank-gauss) transform fitted on
+  train steps, D=1024 complex, a sweep over sigma (0.03, 0.06, 0.1, 0.2) and logistic C (0.01, 0.1, 1) gives test AP between
+  0.676 and 0.803. Selected by validation AP: fpe_nb (own + mean-in + mean-out neighbour embeddings), sigma 0.1, C 0.01:
+  test AP 0.803, test illicit F1 0.674 (own-only best by validation: sigma 0.1, C 0.01: AP 0.781, F1 0.625). Boosting,
+  tuned on the same validation split over an 8-point grid (learning rate 0.03/0.1, leaves 15/63, L2 0/10; 300 trees):
+  local 93 features: selected (0.1, 63, 0): test AP 0.766, F1 0.751; all 165 shipped features (0.1, 15, 0): AP 0.797,
+  F1 0.761; local + neighbour means of the quantile-transformed features (0.1, 63, 0): AP 0.796, F1 0.751 (untuned defaults
+  earlier: 0.766 / 0.790 / 0.787 AP). Reading: with a rank-based input transform the hypervector encoder (random-Fourier
+  kernel features + a plain linear head) reaches ranking quality (AP) equal to tuned boosting on the same information
+  (0.803 vs 0.796 to 0.797; the 0.006 gap is within what a single split can resolve, and boosting's grid was small), and
+  its neighbour embeddings add about 0.02 AP over own-only, but it is clearly worse at the thresholded decision
+  (F1 0.674 vs 0.751 to 0.761): the logistic head's scores are less well calibrated across Elliptic's time shift, so a
+  validation-chosen threshold transfers worse. Both are single temporal splits on one dataset with no seed variation for
+  boosting; I did not tune the FPE side beyond sigma and C, nor try a class-weight or threshold-calibration fix.
+  Lesson recorded for the encoder: heavy-tailed inputs need a monotone rank transform before kernel (FPE) encoding; this
+  moved the AP by up to 0.44 on this dataset and is cheap, so the Rust `Fpe` pipeline should apply it by default.
+- Clippy with `--features graph --all-targets -D warnings` (the graph demo and every example): clean.
