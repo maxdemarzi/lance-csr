@@ -892,3 +892,58 @@ Net for the multi-hop gap: closed on real data with the oracle path. It does not
 practical dimensions; it does support hypervector fuzzy linking feeding an exact graph. Not tested: relation prediction from
 the question text, PathHD-style non-commutative path scoring against candidate paths, the NTM-paraphrased questions.
 - Correction (same day): the D=1024 1-hop figure above was originally left as a placeholder; it is 0.922 F1 (EM 0.870) from the run output. Also, with the 1-hop ceiling of exact traversal at EM 0.940 / F1 0.980, the D=4096 and D=16384 1-hop rows (0.980 and 0.975) are at the ceiling.
+
+## Night session: improvement items (2026-11-19)
+
+Literature round 3 (search snippets only). (a) Published Elliptic baselines under the temporal split: the original paper reports
+random forest 0.788 illicit F1 and a GCN 0.628 (34 train steps / 15 test steps); several repos report GraphSAGE about 0.63 and
+LightGBM about 0.79 and describe trees matching or beating GNNs; a preprint argues the GNN advantage rests on evaluation choices;
+a leakage-resistant re-evaluation on Elliptic++ (a different variant) drops RF illicit F1 from 0.846 to 0.291. Our protocol differs
+(29 train / 5 validation / 15 test steps), so none of these numbers is directly comparable. (b) Saerens EM prior-shift correction
+is a standard label-free baseline; one 2026 preprint (an AI-alignment detection task, not fraud) found EM-corrected scores worse than
+a threshold fitted on a few labelled items, so it was worth testing rather than assuming. (c) LanceDB now ships multi-bit
+RaBitQ (IVF_RQ; its blog reports 96.2 to 96.8% recall@10 at 5 bits without refinement, vendor figures) and Extended RaBitQ is
+SIGMOD 2025; an independent paper found no recall difference to a rival method at matched memory. (d) HDC n-gram text classifiers
+are documented (HyperEmbed and others) but I found no direct accuracy comparison against TF-IDF plus logistic regression.
+
+1. Elliptic threshold-transfer fixes (`experiments/phase3/elliptic_calib.py`; same split: train 1-29, validate 30-34, test 35-49;
+   internal data). Test F1 under each threshold rule; the rules use only train/validation labels and UNLABELLED test scores
+   (oracle uses test labels, upper bound only):
+     fpe_nb (balanced, C=0.01):   AP 0.803 | val-F1 0.674 | val-recent (steps 33-34) 0.741 | iso+expF1 0.674 | iso+EM+expF1 0.742 | oracle 0.795
+     fpe_nb (unweighted, C=0.01): AP 0.802 | 0.700 | 0.752 | 0.699 | 0.744 | oracle 0.800
+     boosting (63 leaves):        AP 0.796 | 0.751 | 0.787 | 0.750 | 0.788 | oracle 0.805
+   The Saerens EM prior estimate for the test window was 0.068 / 0.065 / 0.056 against a true 0.065 (validation window 0.168).
+   Reading: isotonic calibration plus an expected-F1 threshold alone does nothing (monotone, so the decisions are identical); the
+   prior-shift correction (EM) lifts the hypervector F1 from 0.674 to 0.742 (balanced) and from 0.700 to 0.744 (unweighted), and
+   thresholding on the most recent validation steps works about as well (0.741 / 0.752). Boosting also benefits (0.751 to 0.788 with
+   EM, 0.787 recent). The F1 gap to boosting shrinks from 0.077 to about 0.045 to 0.046 but does not close. Published GCN (0.628) and
+   GraphSAGE (about 0.63) numbers are below all of these, random forest (0.788) is at the level of our boosting; protocols differ.
+   Caveat: one temporal split and one dataset; EM worked here because the calibrated probabilities were informative (isotonic fitted on
+   3,513 validation nodes), and the literature warns it can fail elsewhere; I did not run a labelled-few-shot threshold for comparison.
+2. Retrained class memories (`experiments/phase2/aml_patterns_retrain.py`; AMLworld pattern types, 20 splits, macro-F1; centring with
+   the training mean; the 'sum' column is not the same as the earlier uncentred tables, so compare within this table). Readouts sum /
+   perceptron / OnlineHD, for degree-HDC and directed VS-Graph (K=3, L=3):
+     k=1:  deg1 0.419 / 0.419 / 0.416;  vs 0.576 / 0.557 / 0.574
+     k=2:  deg1 0.522 / 0.538 / 0.516;  vs 0.601 / 0.646 / 0.626
+     k=5:  deg1 0.591 / 0.643 / 0.609;  vs 0.651 / 0.628 / 0.655
+     k=10: deg1 0.617 / 0.660 / 0.629;  vs 0.663 / 0.612 / 0.654
+     80%:  deg1 0.597 / 0.713 / 0.674;  vs 0.652 / 0.706 / 0.711
+   Reading: retraining does nothing at 1 example per class (the examples are already classified correctly), gives mixed results at 2 to
+   10 (perceptron beats the sum for deg1 at 5 and 10, loses for vs at 10), and helps clearly with more data (+0.05 to +0.12 at 80%).
+   Best hypervector result at 80% is now 0.713 (deg1 perceptron) / 0.711 (vs OnlineHD) against WL-SVM 0.797; at k=5 the best is 0.655 vs
+   WL-SVM 0.725. The cost advantage of sums is lost once retraining is used (needs stored vectors and passes over them).
+3. MetaQA relation-path prediction (`experiments/phase3/metaqa_relpred.py`; closes the oracle-path caveat; topic mention given and
+   masked, 3,000 training questions per hop count, 1,500 test questions; classifiers: TF-IDF 1-2 gram + logistic regression, hypervector
+   n-gram class memory (sum) and the same retrained OnlineHD-style, bge-small + logistic regression). Question-type accuracy / answer F1
+   after exact traversal from the known topic entity (vanilla questions: TF-IDF 1.000 at every hop; hdc sum 1.000 (1-hop), 0.989 (2),
+   0.943 (3); hdc retrained 1.000, 0.998, 1.000; dense 1.000, 0.996, 1.000; F1 = type accuracy within about 0.01, since a wrong path gives
+   an empty or wrong answer, so end-to-end F1 is 0.95 to 1.00). On the NTM-paraphrased versions of the same test questions (robustness):
+     1-hop: TF-IDF 0.912 / F1 0.907; hdc 0.883 / 0.876; hdc retrained 0.883 / 0.876; dense 0.877 / 0.863
+     2-hop: TF-IDF 0.751 / 0.782; hdc 0.647 / 0.690; hdc retrained 0.653 / 0.695; dense 0.762 / 0.785
+     3-hop: TF-IDF 0.915 / 0.928; hdc 0.805 / 0.832; hdc retrained 0.853 / 0.869; dense 0.959 / 0.963
+   Reading: on template text every classifier is near perfect, so templated MetaQA says little; on paraphrased questions the hypervector
+   n-gram classifier is 3 to 10 points behind TF-IDF plus logistic regression and up to 11 behind the dense classifier, and retraining
+   recovers only part of that (3-hop 0.805 to 0.853). Combined with the earlier results this completes a multi-hop pipeline with predicted
+   relations: question text -> relation path (classifier) -> fuzzy entity link (trigram sketch) -> exact traversal; the weak link in the
+   hypervector version is the text classifier, not the linking or traversal. Caveats: 3,000 training questions, one seed, topic entity
+   given (not extracted), only the NTM paraphrases (no human paraphrases).
