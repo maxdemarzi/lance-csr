@@ -1265,3 +1265,9 @@ procedure, not a result: rank-normalised scores are not comparable between the v
 that system; its AP and oracle F1 are valid. Also note retraining boosting on train + validation alone lifts it from 0.796 to 0.802 AP and from 0.789 to 0.810 F1,
 the largest effect here, because the later validation steps are closer in time to the test window. So: on real labelled data (Elliptic) the encoder and boosting are
 not complementary in a way that beats the better single model; the AML gain (+0.016 over the control, synthetic data) is the only evidence for it, and it is modest.
+
+### GIN on Elliptic (open item 3, remainder)
+Sum-aggregation GIN (eps 0, unnormalised adjacency), same temporal protocol as the GCN/GraphSAGE runs, 3 seeds (`GNN_KINDS=gin python gnn_elliptic.py`).
+Test AP 0.544 (0.529 / 0.564 / 0.540), F1 at validation threshold 0.528, F1 iso+EM+expected-F1 0.556, oracle F1 0.561. Validation AP is 0.93, so the drop
+is the temporal shift, which sum aggregation amplifies. For comparison: GCN AP 0.704, GraphSAGE 0.799, FPE encoder 0.805, boosting 0.796-0.802.
+GIN is the weakest graph model here. Plain GNN baselines do not beat the hypervector encoder on Elliptic.
