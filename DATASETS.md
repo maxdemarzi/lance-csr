@@ -25,3 +25,12 @@ did not resolve from this machine on 2026-11-19).
 | Dataset | Source | Terms | Downloaded | Notes |
 |---|---|---|---|---|
 | IBM AMLworld HI-Small (Trans 476 MB, accounts 34 MB, Patterns 0.3 MB) | Kaggle `ealtman2019/ibm-transactions-for-anti-money-laundering-aml` via kaggle CLI | Data CDLA-Sharing-1.0 per IBM repo; Kaggle page license field not read | 2026-11-19 | 5,078,345 transactions, 5,177 laundering; 370 ground-truth patterns in 8 types. Raw data git-ignored. Larger variants (Medium 3 GB, Large 17 GB) not downloaded; C: drive had 19 GB free. |
+
+## Added 2026-11-19 (evidence-gap round)
+
+| Dataset | Source | Terms | Downloaded | Notes |
+|---|---|---|---|---|
+| Elliptic Bitcoin (203,769 nodes, 234,355 edges) | Kaggle `ellipticco/elliptic-data-set` via kaggle CLI | NOT VERIFIED (Kaggle page did not load) | 2026-11-19 | Internal use only; data in `experiments/phase3/data/` (git-ignored). |
+| WDC Products pair-wise (50pair, 80pair: train/valid/gold-standard files) | https://data.dws.informatik.uni-mannheim.de/largescaleproductcorpus/data/wdc-products/ | NOT STATED on the download page | 2026-11-19 | Internal use only; git-ignored. |
+| Cleaned TU graph sets: NCI1 (3,785 graphs), DD (1,178), PTC_FM (242), MUTAG (135), PROTEINS (975) | https://raw.githubusercontent.com/nd7141/graph_datasets/master/datasets/ | NOT VERIFIED | 2026-11-19 | A cleaned variant of TUDataset: graph counts differ from the official data (NCI1 4,110, PTC_FM 349, MUTAG 188, PROTEINS 1,113; DD identical), so results are NOT comparable with literature numbers on the standard sets. Internal use only. |
+| MetaQA | not obtained | n/a | n/a | Google Drive folder returns HTTP 401 for CLI download; Hugging Face mirrors found hold only question files, not the knowledge base. |

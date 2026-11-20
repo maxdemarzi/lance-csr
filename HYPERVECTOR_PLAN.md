@@ -649,3 +649,24 @@ Experiments run because of this review:
   consistent with the telecom study's claim. It must be read together with the accuracy results: the cheap update buys a model
   that is behind the refit models at 5+ examples per class on this task (see the AML pattern tables), and a tuned
   online learner (e.g. SGD or partial_fit) would narrow the cost gap; I did not test that.
+- GraphHD on the missing TU datasets (`experiments/phase1/graphhd_tu.py`; the cleaned nd7141 mirror, NOT the standard
+  TUDataset splits, see DATASETS.md; GraphHD protocol as before: 10-fold stratified CV x 3, mean accuracy, majority class in
+  brackets). GraphHD D=4096 / D=10000 vs our 1-WL + linear SVM:
+    PTC_FM (242 graphs)    0.596 / 0.602  vs 0.634  (majority 0.649: all three are at or below the majority class)
+    NCI1 (3,785)           0.636 / 0.638  vs 0.749  (majority 0.529)
+    DD (1,178)             0.741 / 0.752  vs 0.735  (majority 0.587)
+    MUTAG cleaned (135)    0.844 / 0.842  vs 0.849  (majority 0.689)
+    PROTEINS cleaned (975) 0.702 / 0.701  vs 0.730  (majority 0.648)
+  Reading: GraphHD is competitive with the kernel baseline on DD (+1.7 points) and MUTAG (tie), behind by 2.8 points on
+  PROTEINS, and far behind on NCI1 (-11 points), matching the GraphHD paper's own statement that kernels are better on NCI1.
+  PTC_FM is not informative (no method beats the majority class after cleaning). Together with the earlier uncleaned MUTAG
+  / PROTEINS / IMDB-BINARY runs, the encoder sanity check (Phase 0b) now covers all five planned sets plus one extra.
+  Still not comparable to published numbers (cleaned data, our own WL baseline, no GNN baselines run).
+- Persistence of `ComplexIndex` in Lance done and verified: `store::save_complex` / `store::load_complex` (id, re and im as
+  FixedSizeList<Float32, dim>, sign code as FixedSizeBinary(2*dim/8)); the first attempt to build the test binary failed at
+  the linker for lack of disk space (LNK1180 / LNK1140), so tests were rebuilt with debug info off (`CARGO_PROFILE_TEST_DEBUG=0`,
+  separate `target/lean`). With `--features lance`: 36 tests pass, including a 500-record complex round trip that asserts
+  identical records, identical sign codes and identical search results before and after.
+- MetaQA / multi-hop retrieval on real data: NOT closed. The only source (Google Drive) returns 401 to the CLI and the
+  Hugging Face copies lack the knowledge base. Multi-hop retrieval therefore remains untested on real data; the only
+  evidence is the baseline's exact path-composition identity (unit-tested) and the pattern-type graph results.
