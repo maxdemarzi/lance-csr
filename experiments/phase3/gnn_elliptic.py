@@ -5,7 +5,7 @@ Inputs: the 93 local features after the quantile-normal transform fitted on trai
 and GraphSAGE, as in the original GCN study), transductive (the whole graph is visible, only training labels are used). Loss:
 cross-entropy with a positive-class weight equal to the training negative/positive ratio. Model selection: the epoch with the best
 validation average precision (200 epochs, hidden 128, 2 layers, dropout 0.3, Adam lr 0.01). Thresholds: validation-F1 and the
-iso+EM+expected-F1 rule from elliptic_calib.py. 3 seeds. Compare with the hypervector and boosting numbers in HYPERVECTOR_PLAN.md.
+iso+EM+expected-F1 rule from elliptic_calib.py. 3 seeds. Argument `gin` adds GIN (sum aggregation, eps 0). Compare with the hypervector and boosting numbers in HYPERVECTOR_PLAN.md.
 """
 import sys
 import time
@@ -65,6 +65,8 @@ class Net(nn.Module):
 
     def prop(self, A, x):
         h = torch.sparse.mm(A, x)
+        if self.kind == "gin":  # sum aggregation, (1 + eps) x + sum of neighbours, eps = 0 (A is the unnormalised adjacency)
+            return x + h
         return torch.cat([x, h], dim=1) if self.kind == "sage" else h
 
     def forward(self, A, x):
@@ -100,7 +102,9 @@ def main():
     trm = torch.tensor(tr)
     print(f"{n:,} nodes; train {tr.sum():,}, val {va.sum():,}, test {te.sum():,}; positive-class weight {w[1]:.2f}", flush=True)
 
-    for kind, A in (("gcn", A_gcn), ("sage", A_mean)):
+    A_sum = to_torch_sparse(A_sym)
+    kinds = {"gcn": A_gcn, "sage": A_mean, "gin": A_sum}
+    for kind, A in [(k, kinds[k]) for k in (sys.argv[1:] or ["gcn", "sage"])]:
         rows = []
         for seed in (0, 1, 2):
             torch.manual_seed(seed)

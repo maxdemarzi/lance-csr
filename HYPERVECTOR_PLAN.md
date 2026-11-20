@@ -1254,3 +1254,14 @@ Ensemble control, HI-Small, 3 seeds: boosting retrained on train + validation (t
 stack 0.315 (sd 0.008) / 0.277; encoder 0.274; boosting on train only 0.291; rank average 0.295. The stack beats the train + validation boosting on every seed
 (by 0.016, 0.012, 0.021 AP, about 2 seed standard deviations), so about 60% of the original +0.024 survives the control. A real but modest complementary
 effect on synthetic data; the HI-Medium ensemble has no control run yet. Item 8 (repeats for linking, explanation test, relation prediction) is CLOSED.
+
+Ensemble on Elliptic (`experiments/phase3/elliptic_ensemble.py`, temporal split, 3 seeds for the FPE frequencies and boosting, mean test AP | F1 at the Platt + EM
+threshold | oracle F1):
+  fpe 0.805 | 0.762 | 0.796      gbm (train) 0.796 | 0.789 | 0.805      gbm retrained on train + validation 0.802 | 0.810 | 0.817
+  rank average 0.807 | 0.498 | 0.817      stack (validation-fitted) 0.802 | 0.804 | 0.815
+The complementarity seen on AMLworld does NOT replicate here: ranking quality of the combinations (0.802 to 0.807) is within 0.005 of the best single model, and
+the stack's thresholded F1 (0.804) is below boosting retrained on train + validation (0.810). The rank average's F1 of 0.498 is an artefact of the threshold
+procedure, not a result: rank-normalised scores are not comparable between the validation and test windows, so the Platt + EM step is meaningless for
+that system; its AP and oracle F1 are valid. Also note retraining boosting on train + validation alone lifts it from 0.796 to 0.802 AP and from 0.789 to 0.810 F1,
+the largest effect here, because the later validation steps are closer in time to the test window. So: on real labelled data (Elliptic) the encoder and boosting are
+not complementary in a way that beats the better single model; the AML gain (+0.016 over the control, synthetic data) is the only evidence for it, and it is modest.
