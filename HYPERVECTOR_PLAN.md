@@ -1043,3 +1043,20 @@ Literature round 3b (search snippets only; most sources are vendor blogs or pres
    on process: the first GNN attempt ran concurrently with three other jobs and took 1,148 s per GCN seed (and a MUTAG fold took 1,167 s)
    because each PyTorch process used all 8 cores; alone, the same seed gave the identical result in 244 s, so concurrency affected time,
    not results.
+
+10. GIN baseline on the cleaned TU graph sets (`experiments/phase3/gnn_tu.py`; plain PyTorch CPU; topology only with one-hot degree features
+    capped at 10; 3 GIN layers, 32 hidden units, sum pooling of all layers, Adam 0.01, batch 64; a FIXED number of epochs per dataset
+    (MUTAG 60, PTC_FM 60, PROTEINS 40, NCI1 30, DD 20; no early stopping on the test fold and no tuning); 10-fold stratified CV, ONE
+    repeat). Mean accuracy (sd over folds), with the GraphHD (D=10,000, 3 repeats) and WL + linear SVM (3 repeats) numbers from earlier and the
+    majority class:
+      MUTAG cleaned (135 graphs)   GIN 0.874 (0.080)  GraphHD 0.842  WL-SVM 0.849  majority 0.689
+      PTC_FM (242)                 GIN 0.599 (0.044)  GraphHD 0.602  WL-SVM 0.634  majority 0.649
+      PROTEINS cleaned (975)       GIN 0.723 (0.048)  GraphHD 0.701  WL-SVM 0.730  majority 0.648
+      NCI1 (3,785)                 GIN 0.671 (0.013)  GraphHD 0.638  WL-SVM 0.749  majority 0.529
+      DD (1,178)                   GIN 0.727 (0.019)  GraphHD 0.752  WL-SVM 0.735  majority 0.587
+    Reading: GraphHD (no gradient training, one pass) is within about 0.03 of an untuned GIN on four of five sets (ahead on DD by 0.025,
+    behind on MUTAG by 0.032, PROTEINS by 0.022, NCI1 by 0.033, tied on PTC_FM where nothing beats the majority class), consistent with the
+    papers' claim of comparable accuracy; the 1-WL kernel baseline beats both by 0.08 to 0.11 on NCI1 and is level with GIN elsewhere. The
+    fold-to-fold spread (0.013 to 0.080) is larger than most of these gaps on the small sets, GIN got one repeat and no tuning, and the data
+    are the cleaned mirror, not the standard splits, so none of this is comparable to published numbers. This completes the GNN-baseline
+    gap on both a node task (Elliptic) and graph classification (TU sets); GNNs were not run on the AMLworld tasks.
