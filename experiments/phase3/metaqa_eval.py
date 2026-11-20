@@ -26,6 +26,7 @@ ROOT = Path(os.environ.get("METAQA_DIR", "C:/Users/maxde/Downloads/MetaQA"))
 REL_OF = {  # entity type -> (relation, direction when going FROM movie to this type)
     "actor": "starred_actors", "director": "directed_by", "writer": "written_by", "year": "release_year",
     "genre": "has_genre", "tags": "has_tags", "tag": "has_tags", "language": "in_language",
+    "imdbrating": "has_imdb_rating", "imdbvotes": "has_imdb_votes",
 }
 
 

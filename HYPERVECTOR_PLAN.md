@@ -1222,3 +1222,25 @@ train + validation (not run yet), and the gain is 2 to 3 seed standard deviation
 Ensemble at HI-Medium (2,077,023 accounts, D=256, ONE seed, same protocol): encoder 0.395 / 0.280 | boosting 0.391 / 0.279 | rank average 0.408 / 0.288 |
 stack 0.420 / 0.298. The stack is +0.029 AP over boosting, in line with HI-Small (+0.024), but this is a single seed and the train + validation control for
 boosting has not been run at this scale. The HI-Small rerun with that control (3 seeds) is in progress.
+
+Item 8 (repeats), seeds 1 to 4 added to seed 0 (env `SEED`; seed changes the sampled questions, the typo draws and the hypervector codebooks):
+
+Entity linking before exact traversal (`metaqa_link.py`, 300 questions per hop, 20% character error rate), answer F1, seeds 1 to 4 (seed 0 was 0.66 to 0.75
+for hdc and 0.11 for exact):
+  exact lookup:      0.08 to 0.13 at every hop and seed
+  tfidf:             0.53 to 0.66
+  hdc:               0.65 to 0.75
+  tfidf + type:      0.62 to 0.74
+  hdc + type:        0.71 to 0.80
+hdc + type beats tfidf + type at every hop in every seed (by 0.05 to 0.10 F1 at 1-hop, 0.06 to 0.11 at 2-hop, 0.07 to 0.10 at 3-hop) and plain hdc beats plain
+tfidf in every cell. So the earlier single-seed linking result holds up; it is a robust, moderate advantage over a character-trigram TF-IDF linker, not over
+a trained neural linker.
+
+Explanation deletion test (`explain_aopc.py`, seeds 1 to 4, mean AOPC over pairs; higher = the removed tokens hurt the score more): scored by the hypervector
+model, hdc_exact 0.165 to 0.184, idf_overlap 0.156 to 0.177, dense occlusion 0.117 to 0.131, random 0.014 to 0.019. Scored by the dense model, dense occlusion
+0.125 to 0.130 is best and hdc_exact 0.093 to 0.099 equals idf_overlap 0.093 to 0.097. So the earlier conclusion stands across seeds: the exact attribution is
+only marginally better than a lexical IDF baseline under its own model (about 5 to 8% higher AOPC) and ties it under the dense model.
+
+Relation-path prediction (`metaqa_relpred.py`): seeds 2 and 4 completed first. Seeds 1 and 3 crashed on two question types (`imdbrating`, `imdbvotes`; 292 and
+110 questions in the whole set) that were missing from the entity-to-relation map; they never appeared in the seed-0 sample. The map was fixed in
+metaqa_eval.py and those seeds were rerun.
