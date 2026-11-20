@@ -59,7 +59,7 @@ def main():
                     best = (ap_va, average_precision_score(y[te], s_te), aa.topk_recall(y[te], s_te), (lr, leaves, l2))
             res[name].append(best)
             print(f"  seed {seed} {name:<7} selected {best[3]}: val AP {best[0]:.3f}  test AP {best[1]:.3f}  recall@1% {best[2]:.3f}  ({time.perf_counter()-t0:.0f}s)", flush=True)
-    print("\nmean over 3 seeds (configuration chosen by validation AP, per seed):")
+    print(f"\nmean over {len(res['own'])} seed(s) (configuration chosen by validation AP, per seed):")
     for name, v in res.items():
         a = np.array([[x[0], x[1], x[2]] for x in v])
         print(f"  gbm_tuned {name:<7} val AP {a[:,0].mean():.3f}  test AP {a[:,1].mean():.3f} (sd {a[:,1].std():.3f})  recall@1% {a[:,2].mean():.3f}")

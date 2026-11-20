@@ -1087,3 +1087,9 @@ Literature round 3b (search snippets only; most sources are vendor blogs or pres
     the encoder only over sigma. CORRECTION to earlier statements in this file and in the crate README that put the encoder at 87 to 93% of
     boosting on AML accounts: against a tuned boosting baseline the figure is about 85% (HI-Small). HI-Medium with a reduced grid (2
     configurations, 1 seed) is running.
+    HI-Medium result (2,077,023 accounts; reduced grid of 2 configurations, ONE seed; the script's summary line said 'mean over 3 seeds', which
+    was wrong for this mode and is fixed in the script): tuned boosting own only AP 0.289 / recall@1% 0.210 (selected 0.05, 127 leaves,
+    L2 10); own + neighbour means AP 0.391 / 0.279 (selected 0.1, 127, 10). The FPE encoder at D=256 reached 0.296 / 0.216, i.e. 76% of tuned
+    boosting's AP and 77% of its recall@1% (it was 84% of the UNTUNED 0.352). So the gap to a tuned tree model grows with scale here (85% at
+    HI-Small, 76% at HI-Medium), partly because the encoder ran at only D=256 complex per component on HI-Medium and was tuned only over
+    sigma; a larger D or a nonlinear head might close some of it (D=1,024 gained about 0.01 AP on HI-Small). One seed, a 2-point grid, synthetic data.

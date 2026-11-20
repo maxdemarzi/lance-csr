@@ -49,7 +49,7 @@ runs out of disk or hits the PDB limit, build with `CARGO_PROFILE_TEST_DEBUG=0 C
   faithful ranking than a simple baseline. (An earlier top-3-precision proxy that favoured exact-token methods overstated the gap.)
 - Accuracy against baselines: IDF-weighted facts match TF-IDF-class retrieval, but a small dense model is 3 to 10 points ahead
   on product matching (Abt-Buy, WDC); on AMLworld accounts a rank-transformed FPE encoder with a linear head reaches about 85%
-  of tuned boosting's average precision (0.246 vs 0.291 on HI-Small; 87 to 93% of untuned boosting); on Elliptic it ties tuned boosting on average precision (0.803 vs 0.796 to 0.797) but is
+  of tuned boosting's average precision (0.246 vs 0.291 on HI-Small, 0.296 vs 0.391 at D=256 on 2 million accounts, i.e. 85% and 76%; 84 to 93% of untuned boosting); on Elliptic it ties tuned boosting on average precision (0.803 vs 0.796 to 0.797) but is
   behind on thresholded F1 (0.674 vs 0.751 to 0.761 at a validation-chosen threshold; 0.742 vs 0.788 after a Saerens-EM prior-shift
   correction, with equal oracle F1, so the gap is threshold transfer); on AMLworld pattern types directed VS-Graph-style encoding is the
   best method at 1 to 2 examples per class and behind the kernel baseline from 5.
