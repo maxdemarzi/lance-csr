@@ -37,6 +37,9 @@ from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import normalize
 
 DATA = Path(__file__).parent / "data"
+import os
+
+TRANS_PATH = os.environ.get("AML_TRANS", str(DATA / "HI-Small_Trans.csv"))  # e.g. data/medium/HI-Medium_Trans.csv
 DIM = int(sys.argv[1]) if len(sys.argv) > 1 else 2048
 CODES = sys.argv[2] if len(sys.argv) > 2 else "random"  # random | level
 NB = 10  # buckets per role
@@ -44,7 +47,7 @@ NB = 10  # buckets per role
 
 def load():
     cols = ["ts", "fb", "fa", "tb", "ta", "amt_recv", "cur_recv", "amt_paid", "cur_paid", "fmt", "y"]
-    df = pl.read_csv(DATA / "HI-Small_Trans.csv", has_header=True, new_columns=cols,
+    df = pl.read_csv(TRANS_PATH, has_header=True, new_columns=cols,
                      schema_overrides={"fb": pl.Utf8, "tb": pl.Utf8, "fa": pl.Utf8, "ta": pl.Utf8})
     df = df.with_columns(
         (pl.col("fb") + "_" + pl.col("fa")).alias("src"),
