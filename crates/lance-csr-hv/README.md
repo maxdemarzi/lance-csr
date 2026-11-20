@@ -50,14 +50,20 @@ runs out of disk or hits the PDB limit, build with `CARGO_PROFILE_TEST_DEBUG=0 C
 - Accuracy against baselines: IDF-weighted facts match TF-IDF-class retrieval, but a small dense model is 3 to 10 points ahead
   on product matching (Abt-Buy, WDC); on AMLworld accounts a rank-transformed FPE encoder with a linear head reaches 87 to 93%
   of boosting's average precision; on Elliptic it ties tuned boosting on average precision (0.803 vs 0.796 to 0.797) but is
-  well behind on thresholded F1 (0.674 vs 0.751 to 0.761); on AMLworld pattern types directed VS-Graph-style encoding is the
+  behind on thresholded F1 (0.674 vs 0.751 to 0.761 at a validation-chosen threshold; 0.742 vs 0.788 after a Saerens-EM prior-shift
+  correction, with equal oracle F1, so the gap is threshold transfer); on AMLworld pattern types directed VS-Graph-style encoding is the
   best method at 1 to 2 examples per class and behind the kernel baseline from 5.
 - Not shown anywhere I tested: hypervectors beating a dense model or tuned boosting on accuracy.
 
 ## Known limits
 
 - Synthetic data for the scale and AML results; the real-label evidence is Elliptic only (one temporal split).
-- Multi-hop retrieval on real data is untested (MetaQA could not be downloaded).
-- Hamming scan is a brute-force pass (no ANN structure); memory holds full bundles for re-ranking and attribution.
+- Multi-hop (MetaQA, oracle relation path): a pure hypervector graph memory is exact at 1 hop but loses precision with depth (3-hop F1 0.09 at
+  D=1,024, 0.31 at 4,096, 0.59 at 16,384); exact traversal is perfect and cheaper. The design that works is a hypervector character-trigram
+  entity linker feeding exact traversal (2-hop answer F1 0.66 to 0.75 at a 20% character error rate vs 0.11 for exact lookup). Predicting the
+  relation path from question text is easy on templated questions but the hypervector classifier trails TF-IDF by 3 to 10 points on
+  paraphrases.
+- The first stage here is a brute-force Hamming pass; LanceDB's native IVF_FLAT Hamming index reproduced its candidate quality from 5
+  probed partitions in a test on 2 million codes but is not wired in. Memory holds full bundles for re-ranking and attribution.
 - The binary copy loses the additive decomposition; explanations always come from the stored bundle.
 - Several datasets used in the experiments have unverified licenses and are for internal use only (see `DATASETS.md`).
