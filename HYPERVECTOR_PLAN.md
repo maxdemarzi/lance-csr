@@ -1023,3 +1023,23 @@ Literature round 3b (search snippets only; most sources are vendor blogs or pres
    records (0.77 vs 0.99), and the two-stage search loses nothing to the exact scan here. Synthetic, independent features and one
    kernel width: it shows the integrated pipeline works and what the scaler does, not accuracy on real data (the real-data evidence is
    Elliptic and AMLworld above). This closes the "quantile scaler not wired into a Rust end-to-end example" item.
+
+9. GNN baselines on Elliptic (`experiments/phase3/gnn_elliptic.py`; plain PyTorch CPU; same inputs and temporal protocol as the hypervector
+   and boosting rows: 93 local features after the quantile-normal transform, train steps 1-29, validate 30-34 (epoch chosen by
+   validation AP), test 35-49; transductive, undirected edges, 2 layers, hidden 128, dropout 0.3, Adam 0.01, positive-class weight
+   8.19, 200 epochs, 3 seeds). Mean over seeds of test AP / illicit F1 at the validation threshold / F1 with the iso+EM+expected-F1
+   rule / oracle F1:
+     GCN (symmetric normalised):  0.704 / 0.619 / 0.669 / 0.708   (per seed AP 0.703, 0.699, 0.710)
+     GraphSAGE (mean aggregator): 0.799 / 0.713 / 0.781 / 0.796   (per seed AP 0.800, 0.795, 0.803)
+   Our rows on the same split: FPE own + neighbour embeddings with a logistic head AP 0.803 / F1 0.674 (0.742 with EM) / oracle 0.795;
+   boosting on local + neighbour means AP 0.796 / F1 0.751 (0.788 with EM) / oracle 0.805.
+   Reading: GraphSAGE and our hypervector encoder rank equally well (AP 0.799 vs 0.803, boosting 0.796); GCN is about 0.10 AP behind all of
+   them, in line with the literature's finding that the original GCN trails random forests on this temporal split (published GCN 0.628
+   F1, GraphSAGE about 0.63, RF 0.788: those used different features and protocols, and our GraphSAGE is much stronger than the
+   published one, most likely because of the rank transform). After prior-shift correction the F1 order is boosting 0.788 > GraphSAGE
+   0.781 > FPE 0.742 to 0.744 > GCN 0.669. So the hypervector encoder with a plain linear head is competitive with a trained GNN on
+   ranking quality and about 0.04 F1 behind the better GNN, with no gradient training and far cheaper fitting (the GNN took about 230 s per
+   seed alone; the FPE logistic head took seconds), but this is one dataset and one temporal split. GIN was not run on Elliptic. Note
+   on process: the first GNN attempt ran concurrently with three other jobs and took 1,148 s per GCN seed (and a MUTAG fold took 1,167 s)
+   because each PyTorch process used all 8 cores; alone, the same seed gave the identical result in 244 s, so concurrency affected time,
+   not results.
