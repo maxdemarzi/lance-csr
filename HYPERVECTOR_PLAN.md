@@ -631,3 +631,21 @@ Experiments run because of this review:
   `live_len`; `store::save` refuses an index with tombstones. 3 new tests pass (33 total, default features): exact restoration
   after add/remove of a fact with search following the edit, `update` replacement, removed records never returned and
   `compact` renumbering. Cost benchmark still to run.
+- Incremental-update cost, Rust (`crates/lance-csr-hv/examples/update_bench.rs`, release, one thread, 50,000 random
+  records of 30 facts, D=4096; full index build 5.6 s = 112 us per record). Per operation: `add_fact` (+1) 15.2 us,
+  `add_fact` (-1, retract) 15.1 us, `update` (replace whole record) 15.7 us, re-encoding a 30-fact record from cached fact
+  vectors 67.4 us, `remove` (tombstone) 0.002 us. Two-stage search (K=50) before edits 4.82 ms/query, after 100,000
+  `add_fact` edits + 1,000 updates + 10,000 removals 7.36 ms/query: a rise of about 50% that I have not explained (tombstone
+  filtering in the Hamming scan and machine noise are candidates; not investigated). Reading: one fact edit is about 4x
+  cheaper than re-encoding the record and 5 orders of magnitude cheaper than rebuilding the index, and touches nothing else;
+  the edit is exact for integer bundles (tested bit-for-bit). Caveats: synthetic records, single thread, no persistence cost
+  (editing a Lance-backed row would add a write), cached fact vectors assumed.
+- Learning-update cost, Python (`experiments/phase2/learning_update_cost.py`, AMLworld pattern types, 4096-dim degree
+  hypervectors vs 16 handcrafted statistics, wall clock, one process): adding one labelled example to the HDC class memory
+  takes 1.4 to 2.0 us (removing it again 1.3 to 3.5 us) regardless of how many examples are retained (8 to 320), while
+  refitting logistic regression on the retained examples takes 14.7 / 15.3 / 18.0 / 27.2 ms and refitting a small MLP
+  (64 hidden units) 104 / 117 / 132 / 258 ms for 8 / 40 / 160 / 320 retained examples. That is roughly 10^4 times cheaper per
+  update than logistic regression and 10^5 times cheaper than the MLP, and the cost does not grow with retained data,
+  consistent with the telecom study's claim. It must be read together with the accuracy results: the cheap update buys a model
+  that is behind the refit models at 5+ examples per class on this task (see the AML pattern tables), and a tuned
+  online learner (e.g. SGD or partial_fit) would narrow the cost gap; I did not test that.
