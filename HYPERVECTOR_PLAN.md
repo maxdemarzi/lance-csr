@@ -532,3 +532,12 @@ scale; a user-facing example wiring `HvIndex` to a lance-csr graph table.
   ambiguity count. Caveats: synthetic data, tiny scale, exact-value facts only; it shows the plumbing (one set of Lance
   tables serving exact Cypher and hypervector search) not accuracy. Default-feature tests (30) and clippy
   (`--features graph`, `-D warnings`) pass.
+- 2026-11-19: `ComplexIndex` scale test (`crates/lance-csr-hv/examples/complex_scale.rs`, release, one thread, 100,000
+  synthetic joint-FPE records of 4 uniform features in [-2.5, 2.5), complex dim 512 (409 MB of records), 100 queries =
+  stored record's features plus uniform noise of scale 0.1; sigma 0.8): recall@1 of the source record is 0.85 for the
+  exact scan AND 0.85 for every candidate-set size (K = 10, 50, 200, 1000); the sign-bit Hamming stage never dropped
+  a record the exact scan found. Latency per query: exact scan 167.6 ms, two-stage 3.8 to 4.1 ms at K <= 200 (about
+  41x faster), 7.5 ms at K=1000. Build 4.4 s. The 0.85 is below 1.0 because 100,000 points in a 4-D box are dense
+  enough that noise of 0.1 sometimes makes another record the nearest one; it is a property of this synthetic
+  setup, identical for exact and two-stage search, not index loss. Caveats: random independent features, 4 dims,
+  synthetic noise, single thread, one record size; recall on real, clustered data is untested.
