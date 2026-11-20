@@ -728,3 +728,8 @@ Experiments run because of this review:
   z-score (> 0.6). One of my first versions of that last test used the wrong sigma and failed; I computed the expected cosine
   by hand (about 0.72) before changing it, rather than loosening the bound blindly. Crate: 38 tests with default features,
   clippy clean (`cargo clippy -p lance-csr-hv --all-targets -- -D warnings`).
+- Verification note (same day): after the disk-full episode `target/debug` held a corrupt PDB file
+  (`examples/er_eval.pdb`, LNK1285), so a plain `cargo test` in the default target directory failed at the linker and my
+  first test-count line did not print; I only noticed after committing the scaler entry above. Re-verified in a clean separate
+  directory (`target/lean`, debug info off): 38 tests pass with default features and 41 with `--features lance`, both as
+  stated. I did not delete the corrupt file; use the lean directory (or delete `target/debug`) for test runs.
