@@ -1154,3 +1154,8 @@ validation split (one hidden layer of 256, not otherwise tuned):
 Tuned boosting (own + neighbour means) is AP 0.291 on HI-Small, so the encoder with an MLP head reaches 94% (D=256) to 96% (D=1024) of it, up from
 85% with the logistic head. Most of the gain comes from the head, not from D. Caveats: 2 seeds, the MLP had no hyperparameter search (the boosting
 grid had 8 configurations), synthetic data, and HI-Medium has not been rerun with the MLP head.
+
+Item 5 at HI-Medium (2,077,023 accounts), D=256, ONE seed (0), same MLP head: logistic AP 0.297 / recall@1% 0.216 | MLP AP 0.395 / 0.280. Tuned boosting
+(reduced grid, one seed) was 0.391 / 0.279. So with a nonlinear head the encoder matches tuned boosting on HI-Medium within noise (a 0.004 AP difference
+on a single seed is not a ranking), reversing the earlier 76% figure, which was a logistic-head limit. Caveats: one seed, untuned MLP versus a 2-point
+boosting grid, synthetic data. A fair statement is "tied", not "better".
