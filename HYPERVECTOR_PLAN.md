@@ -710,3 +710,12 @@ Experiments run because of this review:
   HVM-GraphRAG 2607.24861, a confidence/timestamp-aware embedding preprint 2604.20598) use dense embeddings or hypergraphs.
   That is an open niche for an exact, decomposable, edit-in-place retrieval layer, but also a warning that nobody has shown
   demand for it.
+- AML accounts with the rank transform (`aml_numeric_fpe.py ... prod 1 quantile`; joint-RBF FPE, D=512 complex, logistic head,
+  3 seeds; quantile-normal transform of the log features, fitted on all accounts without labels, then clipped to +-4): AP /
+  recall@1% at sigma 0.35: 0.246 / 0.237; sigma 0.5: 0.244 / 0.238; sigma 0.7: 0.231 / 0.233, versus 0.225 / 0.224 with clipped
+  z-scores (+9% relative AP). Baselines recomputed on the same transformed inputs: logistic regression on own + neighbour means
+  0.081 (was 0.070), boosting own-only 0.210, boosting own + neighbour means 0.265 (it was 0.284 on the clipped z-scores, so
+  the boosting reference moved down while FPE moved up; the gap to the best tabular result is now 0.246 vs 0.284, 87%, or vs 0.265,
+  93%, on the same inputs; it was 79% before). So the rank transform helps the hypervector encoder on both real-label (Elliptic)
+  and synthetic (AMLworld) data, by far more on Elliptic. Caveat: the transform is fitted on all accounts (unsupervised, no labels),
+  not on the training split only; single split protocol of earlier runs; boosting not tuned here.
