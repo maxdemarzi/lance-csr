@@ -861,7 +861,7 @@ memory against plain traversal (which includes the topic entity); that reference
 relation_vector x entity_vector (MAP); one hop sums the memories of the current set, unbinds the relation and keeps entities
 with score > 0.5; nothing else is consulted. Answer-set F1 (precision, recall; exact-set match), 300 questions per hop count
 (100 at D=16384):
-    D=1024:   1-hop not shown in the tail I kept; 2-hop 0.622 (P 0.596, R 0.979; EM 0.527); 3-hop 0.090 (P 0.080, R 0.847; EM 0.057)
+    D=1024:   1-hop 0.922 (P 0.907, R 1.000; EM 0.870); 2-hop 0.622 (P 0.596, R 0.979; EM 0.527); 3-hop 0.090 (P 0.080, R 0.847; EM 0.057)
     D=4096:   1-hop 0.980 (EM 0.940, equal to exact traversal); 2-hop 0.892 (P 0.883, R 0.996; EM 0.847); 3-hop 0.305 (P 0.290, R 0.939; EM 0.250)
     D=16384:  1-hop 0.975 (EM 0.930); 2-hop 0.969 (P 0.967, R 0.999; EM 0.960); 3-hop 0.590 (P 0.569, R 0.983; EM 0.500)
 Reading: the memory never loses answers (recall 0.85 to 1.00) but its precision falls with depth because the number of bundled
@@ -891,3 +891,4 @@ benchmark with clean entity names.
 Net for the multi-hop gap: closed on real data with the oracle path. It does not support a pure hypervector multi-hop memory at
 practical dimensions; it does support hypervector fuzzy linking feeding an exact graph. Not tested: relation prediction from
 the question text, PathHD-style non-commutative path scoring against candidate paths, the NTM-paraphrased questions.
+- Correction (same day): the D=1024 1-hop figure above was originally left as a placeholder; it is 0.922 F1 (EM 0.870) from the run output. Also, with the 1-hop ceiling of exact traversal at EM 0.940 / F1 0.980, the D=4096 and D=16384 1-hop rows (0.980 and 0.975) are at the ceiling.
