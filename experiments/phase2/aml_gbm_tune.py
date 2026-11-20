@@ -40,9 +40,12 @@ def main():
     RN = np.hstack([Z, Aout @ Z, Ain @ Z])
     print(f"{n:,} accounts, {int(y.sum()):,} positive; features: own {Z.shape[1]}, own+neighbour means {RN.shape[1]}", flush=True)
 
-    grid = list(itertools.product((0.05, 0.1), (31, 127), (0.0, 10.0)))
+    import os
+
+    fast = os.environ.get("GBM_FAST") == "1"  # reduced grid and one seed, for the 2-million-account HI-Medium run
+    grid = [(0.05, 127, 10.0), (0.1, 127, 10.0)] if fast else list(itertools.product((0.05, 0.1), (31, 127), (0.0, 10.0)))
     res = {"own": [], "own+nb": []}
-    for seed in (0, 1, 2):
+    for seed in ((0,) if fast else (0, 1, 2)):
         tr, te = train_test_split(np.arange(n), test_size=0.2, stratify=y, random_state=seed)
         tr, va = train_test_split(tr, test_size=0.25, stratify=y[tr], random_state=seed)
         for name, F in (("own", Z), ("own+nb", RN)):

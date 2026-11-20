@@ -48,8 +48,8 @@ runs out of disk or hits the PDB limit, build with `CARGO_PROFILE_TEST_DEBUG=0 C
   about as good (10.2x and 4.2x) and dense occlusion was best under the dense scorer: the benefit is exactness and cost, not a more
   faithful ranking than a simple baseline. (An earlier top-3-precision proxy that favoured exact-token methods overstated the gap.)
 - Accuracy against baselines: IDF-weighted facts match TF-IDF-class retrieval, but a small dense model is 3 to 10 points ahead
-  on product matching (Abt-Buy, WDC); on AMLworld accounts a rank-transformed FPE encoder with a linear head reaches 87 to 93%
-  of boosting's average precision; on Elliptic it ties tuned boosting on average precision (0.803 vs 0.796 to 0.797) but is
+  on product matching (Abt-Buy, WDC); on AMLworld accounts a rank-transformed FPE encoder with a linear head reaches about 85%
+  of tuned boosting's average precision (0.246 vs 0.291 on HI-Small; 87 to 93% of untuned boosting); on Elliptic it ties tuned boosting on average precision (0.803 vs 0.796 to 0.797) but is
   behind on thresholded F1 (0.674 vs 0.751 to 0.761 at a validation-chosen threshold; 0.742 vs 0.788 after a Saerens-EM prior-shift
   correction, with equal oracle F1, so the gap is threshold transfer); on AMLworld pattern types directed VS-Graph-style encoding is the
   best method at 1 to 2 examples per class and behind the kernel baseline from 5.

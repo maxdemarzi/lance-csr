@@ -1074,3 +1074,16 @@ Literature round 3b (search snippets only; most sources are vendor blogs or pres
     With `--features lance`: 44 tests pass (lean target directory), clippy `-D warnings` clean for that configuration. This removes the
     earlier restriction that `save_complex` refused a centred index. Schema metadata survival through Lance was assumed from the API and
     is now confirmed by the passing test, but only for this Lance version (14.0.2).
+
+13. Boosting tuned on validation AP for the AML account task (`experiments/phase2/aml_gbm_tune.py`; HI-Small, rank-transformed features, the same
+    60/20/20 stratified split with the 20% validation block used for model selection; 8-point grid: learning rate 0.05 or 0.1 x max leaves
+    31 or 127 x L2 0 or 10, 300 trees, class-weight balanced; 3 seeds, configuration chosen per seed by validation AP). Mean test AP (sd) /
+    recall@top-1%:
+      own features only:           0.215 (0.003) / 0.198   (untuned defaults earlier: 0.210 / 0.186)
+      own + neighbour-mean features: 0.291 (0.008) / 0.257  (untuned defaults on the same features: 0.265 / 0.235)
+    The grid always picked 127 leaves and L2 10 (learning rate 0.05 or 0.1). Against the FPE joint-RBF encoder with a logistic head (AP 0.246,
+    recall@1% 0.238 on the same inputs) the encoder now reaches 85% of tuned boosting's AP (0.246 vs 0.291) and 93% of its recall@1%, not the
+    '87% to 93%' I quoted when comparing with untuned boosting; tuning boosting helped it by about 10% on the neighbour features while I tuned
+    the encoder only over sigma. CORRECTION to earlier statements in this file and in the crate README that put the encoder at 87 to 93% of
+    boosting on AML accounts: against a tuned boosting baseline the figure is about 85% (HI-Small). HI-Medium with a reduced grid (2
+    configurations, 1 seed) is running.
