@@ -741,3 +741,16 @@ Experiments run because of this review:
   hypervector linear readout reaches 84% of boosting's AP (0.296 vs 0.352) and beats own-features-only boosting (0.281)
   with only 256 complex dimensions per component; the ratio on HI-Small was 87% to 93%. Consistent picture across both
   scales: close to, not above, boosting. Synthetic data; boosting untuned; one dimension and two sigma values.
+- Two-stage index recall on real, clustered vectors (`experiments/phase2/real_index_recall.py`; all 2,077,023 AMLworld HI-Medium
+  accounts encoded as joint-RBF FPE vectors, D=256 complex = 512 real, sigma 0.5, rank-transformed features; 100 random query
+  accounts, query excluded; ground truth = exact top-10 by cosine over all accounts; two-stage = sign-code (Hamming) top-K, then
+  exact re-rank; one process, numpy, so latency is not comparable to the Rust numbers and is not reported). Top-1 recall
+  (tie-tolerant: the best re-ranked candidate's cosine within 0.01 of the exact best) is 1.00 for K = 10, 50, 200, 1000, but the
+  exact top-1 is a near duplicate (cosine >= 0.99) for 84 of the 100 queries, so top-1 is an easy target here. Overlap@10 with
+  the exact top-10: K=10: 0.46, K=50: 0.74, K=200: 0.81, K=1000: 0.86. Reading: on clustered real feature vectors the binary
+  first stage reliably keeps the single nearest neighbour but loses part of the top-10 set at small K, because many accounts are
+  near-ties of one another and sign codes reorder near-equal cosines; the strict set-overlap metric penalises interchangeable
+  ties, so 0.46 to 0.86 overstates how much usable recall is lost, but it also means K = 10 is too small and K >= 200 is needed to
+  recover about 80% of the exact top-10. This partly qualifies the earlier synthetic result (recall 1.00 at K = 10 on random,
+  well-separated planted records) and the Abt-Buy result (K = 50 within 0.3 points on top-1). Caveats: 100 queries, one dimension,
+  synthetic transactions, ground truth by cosine on the encoding itself (not by downstream usefulness).

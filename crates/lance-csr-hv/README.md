@@ -36,8 +36,10 @@ runs out of disk or hits the PDB limit, build with `CARGO_PROFILE_TEST_DEBUG=0 C
 
 - Speed: the binary first stage plus exact re-rank is about 35x faster than an exact bundle scan at 200,000 records
   (11 to 18 ms vs about 400 ms per query, one thread) and about 41x for complex records at 100,000 (4 ms vs 168 ms), with no
-  recall loss on planted synthetic queries and within 0.3 points on Abt-Buy. This is standard binary-quantization-plus-rescoring
-  practice, not a new technique.
+  recall loss on planted synthetic queries and within 0.3 points on Abt-Buy. On 2 million real, clustered account vectors the
+  nearest neighbour was always kept (recall 1.00 at K = 10 to 1000) but overlap with the exact top-10 was 0.46 at K = 10 and
+  0.81 at K = 200, so use K of about 200 or more when the whole neighbour set matters. This is standard
+  binary-quantization-plus-rescoring practice, not a new technique.
 - Updates: one fact edit costs about 15 us at D=4096 (replace a record about 16 us, tombstone about 2 ns); adding one example
   to a class memory costs 1.4 to 2 us against 15 to 27 ms to refit logistic regression.
 - Explanations: contributions sum exactly to the dot product; top-3 attribution precision 0.98 to 0.99 under typos at about
