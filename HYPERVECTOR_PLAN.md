@@ -1066,3 +1066,11 @@ Literature round 3b (search snippets only; most sources are vendor blogs or pres
     cross-encoder re-rank of the hybrid top-10 0.9856 / 0.9921. Every method is within 0.0031 recall@1 of every other, so the set cannot
     separate the strategies; the Abt-Buy result above (fusion worse than dense, cross-encoder worse than the hybrid) stands as the only
     informative entity-resolution fusion evidence.
+
+12. Centred ComplexIndex persistence (`store::save_complex` / `load_complex`, `ComplexIndex::from_parts_centered`, `center()`): the centre is
+    written into the Arrow schema metadata of the Lance table (key hv_center_hex; each f32 as 8 hex digits of its bit pattern, so it is
+    bit-exact) and read back on load; an uncentred index is stored without it. New test: a 400-record centred index round-trips with an
+    identical centre, identical sign codes, identical records and identical search results, and an uncentred one reloads without a centre.
+    With `--features lance`: 44 tests pass (lean target directory), clippy `-D warnings` clean for that configuration. This removes the
+    earlier restriction that `save_complex` refused a centred index. Schema metadata survival through Lance was assumed from the API and
+    is now confirmed by the passing test, but only for this Lance version (14.0.2).

@@ -132,6 +132,24 @@ impl ComplexIndex {
         }
     }
 
+    /// Like `from_parts`, for an index that was built with a centre (see `new_centered`).
+    pub fn from_parts_centered(
+        dim: usize,
+        recs: Vec<CVec>,
+        bins: Vec<Binary>,
+        center: Vec<f32>,
+    ) -> Self {
+        assert_eq!(center.len(), 2 * dim);
+        let mut idx = Self::from_parts(dim, recs, bins);
+        idx.center = Some(center);
+        idx
+    }
+
+    /// The centre subtracted before taking signs, if any (real parts then imaginary parts).
+    pub fn center(&self) -> Option<&[f32]> {
+        self.center.as_deref()
+    }
+
     /// Hamming scan for `candidates`, exact complex-cosine re-rank, best `k`.
     /// With `candidates >= len()` this equals an exact scan.
     pub fn search(&self, query: &CVec, candidates: usize, k: usize) -> Vec<CHit> {

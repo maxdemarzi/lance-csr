@@ -22,6 +22,8 @@ use crate::{Binary, Bundle, CVec, ComplexIndex, HvIndex};
 
 type Res<T> = Result<T, Box<dyn Error + Send + Sync>>;
 
+const CENTER_KEY: &str = "hv_center_hex";
+
 fn schema(dim: usize) -> Arc<Schema> {
     Arc::new(Schema::new(vec![
         Field::new("id", DataType::UInt64, false),
@@ -165,11 +167,15 @@ fn f32_list(values: Vec<f32>, dim: usize) -> Result<FixedSizeListArray, arrow_sc
 /// Write a [`ComplexIndex`] to `uri` (a new dataset; an existing one is overwritten): `id`, `re` and `im`
 /// (FixedSizeList<Float32, dim>) and the sign code `binary` (FixedSizeBinary(2 * dim / 8)).
 pub async fn save_complex(index: &ComplexIndex, uri: &str) -> Res<()> {
-    if index.has_center() {
-        return Err("a centred ComplexIndex cannot be saved yet: the centre is not persisted, so reloaded sign codes would not match new queries".into());
-    }
     let dim = index.dim();
-    let schema = complex_schema(dim);
+    let mut schema = complex_schema(dim);
+    if let Some(c) = index.center() {
+        // exact: each f32 as 8 hex digits of its bit pattern
+        let hex: String = c.iter().map(|x| format!("{:08x}", x.to_bits())).collect();
+        let mut md = schema.metadata().clone();
+        md.insert(CENTER_KEY.to_string(), hex);
+        schema = Arc::new(schema.as_ref().clone().with_metadata(md));
+    }
     let mut batches = Vec::new();
     let chunk = 8192usize;
     let mut start = 0usize;
@@ -242,13 +248,69 @@ pub async fn load_complex(uri: &str) -> Res<ComplexIndex> {
         recs.push(r);
         binaries.push(bin);
     }
-    Ok(ComplexIndex::from_parts(dim, recs, binaries))
+    match ds.schema().metadata.get(CENTER_KEY) {
+        Some(hex) => {
+            let center: Vec<f32> = hex
+                .as_bytes()
+                .chunks(8)
+                .map(|c| {
+                    u32::from_str_radix(std::str::from_utf8(c).unwrap_or("0"), 16)
+                        .map(f32::from_bits)
+                })
+                .collect::<Result<_, _>>()?;
+            if center.len() != 2 * dim {
+                return Err("stored centre has the wrong length".into());
+            }
+            Ok(ComplexIndex::from_parts_centered(
+                dim, recs, binaries, center,
+            ))
+        }
+        None => Ok(ComplexIndex::from_parts(dim, recs, binaries)),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{Encoder, Fpe};
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn centred_complex_index_round_trips_with_its_centre() {
+        use crate::fit_center;
+        let dim = 256;
+        let fpe = Fpe::new(dim, 8, 0.8);
+        let recs: Vec<_> = (0..400)
+            .map(|i| {
+                let x = (i as f32) * 0.02 - 4.0;
+                fpe.joint([("a", x), ("b", (x * 1.3).cos()), ("c", x * 0.4)])
+            })
+            .collect();
+        let mut idx = ComplexIndex::new_centered(dim, fit_center(&recs));
+        for r in &recs {
+            idx.add(r.clone());
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let uri = dir.path().join("cc.lance");
+        let uri = uri.to_str().unwrap();
+        save_complex(&idx, uri).await.unwrap();
+        let back = load_complex(uri).await.unwrap();
+        assert!(back.has_center());
+        assert_eq!(back.center(), idx.center()); // bit-exact
+        assert_eq!(back.bins(), idx.bins());
+        assert_eq!(back.records(), idx.records());
+        let x = 100.0f32 * 0.02 - 4.0 + 0.003;
+        let q = fpe.joint([("a", x), ("b", (x * 1.3).cos()), ("c", x * 0.4)]);
+        assert_eq!(idx.search(&q, 25, 5), back.search(&q, 25, 5));
+        // an uncentred index still round-trips without a centre
+        let mut plain = ComplexIndex::new(dim);
+        for r in &recs {
+            plain.add(r.clone());
+        }
+        let uri2 = dir.path().join("pc.lance");
+        let uri2 = uri2.to_str().unwrap();
+        save_complex(&plain, uri2).await.unwrap();
+        assert!(!load_complex(uri2).await.unwrap().has_center());
+    }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn complex_round_trip_preserves_records_and_search_results() {
