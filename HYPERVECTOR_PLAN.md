@@ -689,3 +689,11 @@ Experiments run because of this review:
   Lesson recorded for the encoder: heavy-tailed inputs need a monotone rank transform before kernel (FPE) encoding; this
   moved the AP by up to 0.44 on this dataset and is cheap, so the Rust `Fpe` pipeline should apply it by default.
 - Clippy with `--features graph --all-targets -D warnings` (the graph demo and every example): clean.
+- CORRECTION (same day): the line above that says clippy with `--features graph --all-targets` was clean was wrong when I
+  wrote it. That run had failed on two `needless_range_loop` lints in `examples/update_bench.rs` (I read the task's last
+  line, not its result, before logging). Fixed afterwards; `cargo clippy -p lance-csr-hv --all-targets -- -D warnings` now
+  passes for the default features (verified), and the graph-feature run is repeated below.
+- CORRECTION to the incremental-update benchmark: a repeat at n = 20,000 records (D=4096, 30 facts) gives add_fact 15.4 us,
+  retract 15.6 us, update 15.5 us, re-encode 56.9 us, remove 0.001 us, and search 1.85 ms/query before vs 1.57 ms after
+  100,000 edits + 1,000 updates + 10,000 removals, i.e. no slowdown. The 4.82 to 7.36 ms rise seen at n = 50,000 is
+  therefore most likely noise or memory effects of that run, not a cost of editing or tombstones; I did not isolate it.

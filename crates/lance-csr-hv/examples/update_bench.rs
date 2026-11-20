@@ -59,8 +59,8 @@ fn main() {
         .map(|q| {
             let t = (q * 7919 + 13) % n;
             let mut b = Bundle::zeros(dim);
-            for r in 0..4 {
-                b.add(&fact(r, recs[t][r]));
+            for (r, &v) in recs[t].iter().enumerate().take(4) {
+                b.add(&fact(r, v));
             }
             b
         })
@@ -107,8 +107,8 @@ fn main() {
     let t = Instant::now();
     for k in 0..1000 {
         let mut b = Bundle::zeros(dim);
-        for r in 0..facts_per_record {
-            b.add(&fact(r, recs[k % n][r]));
+        for (r, &v) in recs[k % n].iter().enumerate().take(facts_per_record) {
+            b.add(&fact(r, v));
         }
         black_box(b);
     }
