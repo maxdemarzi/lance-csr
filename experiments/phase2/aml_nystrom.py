@@ -39,7 +39,9 @@ def nystrom_map(Z, L, gamma, chunk=50000):
     out = np.empty((len(Z), len(L)), dtype=np.float32)
     for i in range(0, len(Z), chunk):
         out[i : i + chunk] = (rbf(Z[i : i + chunk], L, gamma) @ W).astype(np.float32)
-    return out
+    # phi has unit norm (k(x,x)=1) while the FPE features have norm sqrt(D); rescale so the same logistic-regression
+    # regularisation (C) means the same thing for both encoders
+    return out * np.float32(np.sqrt(len(L)))
 
 
 def main():

@@ -582,3 +582,52 @@ Experiments run because of this review:
   few-shot advantage claimed for HDC reproduces here, but only at 1 to 2 examples per class. Direction is essential on
   this task; the paper's undirected formulation is near chance. Caveats: patterns are small and synthetic; my
   reading of the method may differ from the authors' code; alpha and the rank-tie handling are my choices.
+
+## Evidence gaps closed in this round (2026-11-19). All datasets below are internal-use only; see DATASETS.md.
+
+- Nystrom (NysHD-style) encoder vs random Fourier features (`experiments/phase2/aml_nystrom.py`, AMLworld accounts, same
+  split/metric/readout as the FPE runs; kernel exp(-gamma ||x-y||^2) with gamma = sigma^2/2, sigma 0.5; M = 1,024
+  landmarks = 1,024 real dims per component; 3 seeds). A first run without feature rescaling gave AP 0.122 (uniform
+  landmarks) and 0.128 (k-means landmarks); that was a bug in my comparison, not a result: Nystrom features have unit
+  norm while FPE features have norm sqrt(D), so the same logistic-regression C regularised them far more (the
+  unscaled outputs are kept in `nystrom_unscaled.out`, not committed). After multiplying the features by sqrt(M):
+  uniform landmarks AP 0.209 / recall@1% 0.216 (sd 0.010), k-means landmarks AP 0.221 / 0.223 (sd 0.003). The
+  random-Fourier (FPE joint-RBF) result at the same real dims (D=512 complex) was AP 0.225 / 0.224. So the data-adaptive
+  encoder TIES random features here (0.221 vs 0.225 within the seed spread) rather than beating them; at the literature's
+  claimed scale of improvement (11% to 17% on graph and string data) we see none on this numeric task.
+- WDC Products pair-wise matching (`experiments/phase3/wdc_eval.py`; terms not stated by WDC, internal only). Unsupervised
+  similarity scorers with one threshold tuned on the validation set (valid_large, 4,500 pairs, 500 positive), test = the
+  gold-standard sets (4,500 pairs, 500 positive each). F1 of the match class (precision, recall); hdc_idf and hybrid are
+  means over 3 codebook seeds (D=4096):
+    50pair, 0% unseen:   tfidf 0.381, hdc_idf 0.391, dense 0.414, hybrid 0.416
+    50pair, 50% unseen:  tfidf 0.411, hdc_idf 0.408, dense 0.416, hybrid 0.428
+    50pair, 100% unseen: tfidf 0.413, hdc_idf 0.414, dense 0.446, hybrid 0.451
+    80pair, 0% unseen:   tfidf 0.318, hdc_idf 0.321, dense 0.359, hybrid 0.356
+    80pair, 50% unseen:  tfidf 0.363, hdc_idf 0.355, dense 0.392, hybrid 0.407
+    80pair, 100% unseen: tfidf 0.361, hdc_idf 0.364, dense 0.396, hybrid 0.405
+  Reading: the IDF-weighted hypervector encoding is within 1 point of TF-IDF everywhere (it is essentially a sketch of it),
+  dense embeddings lead by 3 to 5 points, and the hybrid is the best or tied-best in 5 of 6 sets (up by 0.5 to 1.5 points
+  over dense, within noise on some). All values are low because WDC is built from hard corner cases and these scorers are
+  not trained; fine-tuned matchers reach far higher, so these numbers are NOT comparable to published results. Same
+  conclusion as Abt-Buy: hypervectors match lexical retrieval, dense models win on semantics.
+- Elliptic (real Bitcoin fraud labels; `experiments/phase3/elliptic_eval.py`; terms unverified, internal only; the Kaggle CLI
+  download worked with the existing credentials). 203,769 nodes, 234,355 edges; temporal protocol: train steps 1-29
+  (26,381 labelled, 2,871 illicit), threshold on steps 30-34, test steps 35-49 (16,670 labelled, 1,083 illicit). Illicit-class
+  F1 at the validation threshold / average precision:
+    gbm_local (93 local features)              0.713 / 0.766
+    gbm_all (165 shipped features)             0.762 / 0.790
+    gbm_local_nb (+ in/out neighbour means)    0.710 / 0.787
+    lr_local_nb (linear control)               0.365 / 0.420
+    fpe_own   sigma 0.05 / 0.1 / 0.2           0.555 / 0.455 / 0.383 F1;  AP 0.312 / 0.390 / 0.549
+    fpe_nb    sigma 0.05 / 0.1 / 0.2           0.499 / 0.481 / 0.471 F1;  AP 0.527 / 0.559 / 0.505
+  Reading: on real fraud data the joint-RBF hypervector encoding with a linear head is far behind boosting (best F1 0.555,
+  best AP 0.559 vs 0.762 / 0.790), although it is far above the linear control on the raw features (0.365 / 0.420), and
+  neighbour embeddings lift AP substantially (sigma 0.05: 0.312 to 0.527, sigma 0.1: 0.390 to 0.559) while they barely help
+  boosting (0.766 to 0.787). F1 at a validation-chosen threshold is noisy under Elliptic's known temporal shift, so AP is the
+  steadier number. Caveats: one sigma grid (0.05, 0.1, 0.2) at D=1024, logistic head C=0.1 untuned, 93 standardised and
+  clipped features; the 165-feature boosting number uses the aggregated-neighbour features Elliptic ships.
+- Incremental updates (`crates/lance-csr-hv/src/index.rs`): `HvIndex::update`, `add_fact` (weighted add or retraction of one
+  fact, exact for integer bundles so add-then-remove restores the record bit for bit), `remove` (tombstone), `compact`,
+  `live_len`; `store::save` refuses an index with tombstones. 3 new tests pass (33 total, default features): exact restoration
+  after add/remove of a fact with search following the edit, `update` replacement, removed records never returned and
+  `compact` renumbering. Cost benchmark still to run.

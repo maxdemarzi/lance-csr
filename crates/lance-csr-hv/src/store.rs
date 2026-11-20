@@ -9,16 +9,16 @@ use std::error::Error;
 use std::sync::Arc;
 
 use arrow_array::cast::AsArray;
-use arrow_array::types::Int32Type;
+use arrow_array::types::{Float32Type, Int32Type};
 use arrow_array::{
-    FixedSizeBinaryArray, FixedSizeListArray, Int32Array, RecordBatch, RecordBatchIterator,
-    UInt64Array,
+    FixedSizeBinaryArray, FixedSizeListArray, Float32Array, Int32Array, RecordBatch,
+    RecordBatchIterator, UInt64Array,
 };
 use arrow_schema::{DataType, Field, Schema};
 use futures::TryStreamExt;
 use lance::dataset::{Dataset, WriteMode, WriteParams};
 
-use crate::{Binary, Bundle, HvIndex};
+use crate::{Binary, Bundle, CVec, ComplexIndex, HvIndex};
 
 type Res<T> = Result<T, Box<dyn Error + Send + Sync>>;
 
@@ -50,6 +50,9 @@ fn bytes_to_words(bytes: &[u8]) -> Vec<u64> {
 
 /// Write the index to `uri` (a new dataset; an existing one is overwritten).
 pub async fn save(index: &HvIndex, uri: &str) -> Res<()> {
+    if index.has_deleted() {
+        return Err("index has removed records; call compact() before save()".into());
+    }
     let dim = index.dim();
     let schema = schema(dim);
     let mut batches = Vec::new();
@@ -127,10 +130,146 @@ pub async fn load(uri: &str) -> Res<HvIndex> {
     Ok(HvIndex::from_parts(dim, bundles, binaries))
 }
 
+fn complex_schema(dim: usize) -> Arc<Schema> {
+    let list = |name: &str| {
+        Field::new(
+            name,
+            DataType::FixedSizeList(
+                Arc::new(Field::new("item", DataType::Float32, false)),
+                dim as i32,
+            ),
+            false,
+        )
+    };
+    Arc::new(Schema::new(vec![
+        Field::new("id", DataType::UInt64, false),
+        list("re"),
+        list("im"),
+        Field::new(
+            "binary",
+            DataType::FixedSizeBinary((2 * dim / 8) as i32),
+            false,
+        ),
+    ]))
+}
+
+fn f32_list(values: Vec<f32>, dim: usize) -> Result<FixedSizeListArray, arrow_schema::ArrowError> {
+    FixedSizeListArray::try_new(
+        Arc::new(Field::new("item", DataType::Float32, false)),
+        dim as i32,
+        Arc::new(Float32Array::from(values)),
+        None,
+    )
+}
+
+/// Write a [`ComplexIndex`] to `uri` (a new dataset; an existing one is overwritten): `id`, `re` and `im`
+/// (FixedSizeList<Float32, dim>) and the sign code `binary` (FixedSizeBinary(2 * dim / 8)).
+pub async fn save_complex(index: &ComplexIndex, uri: &str) -> Res<()> {
+    let dim = index.dim();
+    let schema = complex_schema(dim);
+    let mut batches = Vec::new();
+    let chunk = 8192usize;
+    let mut start = 0usize;
+    while start < index.len() {
+        let end = (start + chunk).min(index.len());
+        let recs = &index.records()[start..end];
+        let re: Vec<f32> = recs.iter().flat_map(|r| r.re.iter().copied()).collect();
+        let im: Vec<f32> = recs.iter().flat_map(|r| r.im.iter().copied()).collect();
+        let bytes: Vec<Vec<u8>> = index.bins()[start..end]
+            .iter()
+            .map(|b| words_to_bytes(&b.words))
+            .collect();
+        batches.push(Ok(RecordBatch::try_new(
+            schema.clone(),
+            vec![
+                Arc::new(UInt64Array::from_iter_values(start as u64..end as u64)),
+                Arc::new(f32_list(re, dim)?),
+                Arc::new(f32_list(im, dim)?),
+                Arc::new(FixedSizeBinaryArray::try_from_iter(
+                    bytes.iter().map(|v| v.as_slice()),
+                )?),
+            ],
+        )?));
+        start = end;
+    }
+    Dataset::write(
+        RecordBatchIterator::new(batches.into_iter(), schema),
+        uri,
+        Some(WriteParams {
+            mode: WriteMode::Overwrite,
+            ..Default::default()
+        }),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Read a [`ComplexIndex`] back from `uri`, ordered by id.
+pub async fn load_complex(uri: &str) -> Res<ComplexIndex> {
+    let ds = Dataset::open(uri).await?;
+    let batches: Vec<RecordBatch> = ds.scan().try_into_stream().await?.try_collect().await?;
+    let mut rows: Vec<(u64, CVec, Binary)> = Vec::new();
+    let mut dim = 0usize;
+    for b in &batches {
+        let ids = b.column(0).as_primitive::<arrow_array::types::UInt64Type>();
+        let re = b.column(1).as_fixed_size_list();
+        let im = b.column(2).as_fixed_size_list();
+        let bins = b.column(3).as_fixed_size_binary();
+        dim = re.value_length() as usize;
+        for i in 0..b.num_rows() {
+            rows.push((
+                ids.value(i),
+                CVec {
+                    re: re.value(i).as_primitive::<Float32Type>().values().to_vec(),
+                    im: im.value(i).as_primitive::<Float32Type>().values().to_vec(),
+                },
+                Binary {
+                    words: bytes_to_words(bins.value(i)),
+                    dim: 2 * dim,
+                },
+            ));
+        }
+    }
+    rows.sort_by_key(|r| r.0);
+    if rows.is_empty() {
+        return Err("dataset has no rows".into());
+    }
+    let (mut recs, mut binaries) = (Vec::new(), Vec::new());
+    for (_, r, bin) in rows {
+        recs.push(r);
+        binaries.push(bin);
+    }
+    Ok(ComplexIndex::from_parts(dim, recs, binaries))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Encoder;
+    use crate::{Encoder, Fpe};
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn complex_round_trip_preserves_records_and_search_results() {
+        let dim = 256;
+        let fpe = Fpe::new(dim, 5, 0.8);
+        let mut idx = ComplexIndex::new(dim);
+        for i in 0..500 {
+            let x = (i as f32) * 0.013 - 3.0;
+            idx.add(fpe.joint([("a", x), ("b", (x * 1.7).sin()), ("c", -x * 0.5)]));
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let uri = dir.path().join("c.lance");
+        let uri = uri.to_str().unwrap();
+        save_complex(&idx, uri).await.unwrap();
+        let back = load_complex(uri).await.unwrap();
+
+        assert_eq!(back.len(), 500);
+        assert_eq!(back.dim(), dim);
+        assert_eq!(back.records(), idx.records());
+        assert_eq!(back.bins(), idx.bins());
+        let x = 250.0f32 * 0.013 - 3.0 + 0.002;
+        let q = fpe.joint([("a", x), ("b", (x * 1.7).sin()), ("c", -x * 0.5)]);
+        assert_eq!(idx.search(&q, 30, 5), back.search(&q, 30, 5));
+    }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn round_trip_preserves_records_and_search_results() {

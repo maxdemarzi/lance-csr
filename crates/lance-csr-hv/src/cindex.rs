@@ -59,6 +59,31 @@ impl ComplexIndex {
         self.recs.get(id)
     }
 
+    /// Complex dimension.
+    pub fn dim(&self) -> usize {
+        self.dim
+    }
+
+    /// Stored records, in id order.
+    pub fn records(&self) -> &[CVec] {
+        &self.recs
+    }
+
+    /// Stored sign codes, in id order.
+    pub fn bins(&self) -> &[Binary] {
+        &self.bins
+    }
+
+    /// Rebuild an index from persisted columns. The sign codes are taken as stored (not recomputed)
+    /// so a round trip is checked against what was written.
+    pub fn from_parts(dim: usize, recs: Vec<CVec>, bins: Vec<Binary>) -> Self {
+        assert_eq!((2 * dim) % 64, 0, "2 * dim must be a multiple of 64");
+        assert_eq!(recs.len(), bins.len());
+        assert!(recs.iter().all(|r| r.dim() == dim));
+        assert!(bins.iter().all(|b| b.dim == 2 * dim));
+        Self { dim, recs, bins }
+    }
+
     /// Hamming scan for `candidates`, exact complex-cosine re-rank, best `k`.
     /// With `candidates >= len()` this equals an exact scan.
     pub fn search(&self, query: &CVec, candidates: usize, k: usize) -> Vec<CHit> {

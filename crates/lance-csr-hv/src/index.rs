@@ -14,6 +14,8 @@ pub struct HvIndex {
     dim: usize,
     bundles: Vec<Bundle>,
     bins: Vec<Binary>,
+    /// Tombstones for removed records (ids stay stable until `compact`).
+    deleted: Vec<bool>,
 }
 
 /// A ranked search hit.
@@ -31,6 +33,7 @@ impl HvIndex {
             dim,
             bundles: Vec::new(),
             bins: Vec::new(),
+            deleted: Vec::new(),
         }
     }
 
@@ -47,7 +50,56 @@ impl HvIndex {
         assert_eq!(bundle.dim(), self.dim);
         self.bins.push(Binary::from_bundle(&bundle));
         self.bundles.push(bundle);
+        self.deleted.push(false);
         self.bundles.len() - 1
+    }
+
+    /// Replace a record's bundle (id unchanged). O(dim).
+    pub fn update(&mut self, id: usize, bundle: Bundle) {
+        assert_eq!(bundle.dim(), self.dim);
+        self.bins[id] = Binary::from_bundle(&bundle);
+        self.bundles[id] = bundle;
+        self.deleted[id] = false;
+    }
+
+    /// Incremental edit: `bundle[id] += weight * fact` (use a negative weight to retract a fact).
+    /// Exact for integer bundles, so adding then removing the same fact restores the record
+    /// bit for bit. O(dim); nothing else in the index is touched.
+    pub fn add_fact(&mut self, id: usize, fact: &Bundle, weight: i32) {
+        assert_eq!(fact.dim(), self.dim);
+        for (a, f) in self.bundles[id].0.iter_mut().zip(&fact.0) {
+            *a += weight * f;
+        }
+        self.bins[id] = Binary::from_bundle(&self.bundles[id]);
+    }
+
+    /// Tombstone a record; it disappears from `search` but keeps its id.
+    pub fn remove(&mut self, id: usize) {
+        self.deleted[id] = true;
+    }
+
+    pub fn is_deleted(&self, id: usize) -> bool {
+        self.deleted[id]
+    }
+
+    pub fn has_deleted(&self) -> bool {
+        self.deleted.iter().any(|&d| d)
+    }
+
+    /// Number of live (not removed) records.
+    pub fn live_len(&self) -> usize {
+        self.deleted.iter().filter(|&&d| !d).count()
+    }
+
+    /// A new index without the tombstoned records (ids are renumbered densely).
+    pub fn compact(&self) -> HvIndex {
+        let mut out = HvIndex::new(self.dim);
+        for (i, b) in self.bundles.iter().enumerate() {
+            if !self.deleted[i] {
+                out.add(b.clone());
+            }
+        }
+        out
     }
 
     pub fn get(&self, id: usize) -> Option<&Bundle> {
@@ -75,7 +127,13 @@ impl HvIndex {
         assert_eq!(bundles.len(), bins.len());
         assert!(bundles.iter().all(|b| b.dim() == dim));
         assert!(bins.iter().all(|b| b.dim == dim));
-        Self { dim, bundles, bins }
+        let deleted = vec![false; bundles.len()];
+        Self {
+            dim,
+            bundles,
+            bins,
+            deleted,
+        }
     }
 
     /// Search: take the `candidates` nearest by Hamming distance, re-rank them by exact cosine,
@@ -87,6 +145,7 @@ impl HvIndex {
             .bins
             .iter()
             .enumerate()
+            .filter(|(i, _)| !self.deleted[*i])
             .map(|(i, b)| (qbin.hamming(b), i))
             .collect();
         let c = candidates.min(ham.len());
@@ -239,6 +298,55 @@ mod tests {
         assert!(top.iter().any(|l| l.starts_with("city=")));
         assert!(attr[0].1 > (D as i64) / 2 && attr[1].1 > (D as i64) / 2);
         assert!(attr[2].1.abs() < (D as i64) / 4);
+    }
+
+    #[test]
+    fn add_then_remove_a_fact_restores_the_record_exactly_and_search_follows_the_edit() {
+        let enc = Encoder::new(11, D);
+        let (mut idx, _) = corpus(&enc, 200);
+        let original = idx.get(17).unwrap().clone();
+        let extra = enc.fact("badge", "gold");
+        idx.add_fact(17, &extra, 1);
+        assert_ne!(idx.get(17).unwrap(), &original);
+        // a query on the new fact now finds record 17 first
+        let q = record(&enc, &[("badge", "gold")]);
+        assert_eq!(idx.search(&q, 50, 1)[0].id, 17);
+        idx.add_fact(17, &extra, -1);
+        assert_eq!(idx.get(17).unwrap(), &original);
+        assert_eq!(idx.bins()[17], Binary::from_bundle(&original));
+    }
+
+    #[test]
+    fn update_replaces_a_record() {
+        let enc = Encoder::new(12, D);
+        let (mut idx, _) = corpus(&enc, 100);
+        let b = record(&enc, &[("name", "brand-new"), ("city", "nowhere")]);
+        idx.update(5, b.clone());
+        assert_eq!(idx.get(5).unwrap(), &b);
+        assert_eq!(idx.search(&b, 20, 1)[0].id, 5);
+    }
+
+    #[test]
+    fn removed_records_are_not_returned_and_compact_renumbers() {
+        let enc = Encoder::new(13, D);
+        let (mut idx, props) = corpus(&enc, 120);
+        let q = record(
+            &enc,
+            &props[30]
+                .iter()
+                .map(|(a, b)| (a.as_str(), b.as_str()))
+                .collect::<Vec<_>>(),
+        );
+        assert_eq!(idx.search(&q, 30, 1)[0].id, 30);
+        idx.remove(30);
+        assert!(idx.is_deleted(30) && idx.has_deleted());
+        assert_eq!(idx.live_len(), 119);
+        assert!(idx.search(&q, idx.len(), 120).iter().all(|h| h.id != 30));
+        let c = idx.compact();
+        assert_eq!(c.len(), 119);
+        assert!(!c.has_deleted());
+        // record 31 became id 30
+        assert_eq!(c.get(30).unwrap(), idx.get(31).unwrap());
     }
 
     #[test]
