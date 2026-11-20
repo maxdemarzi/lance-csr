@@ -1207,3 +1207,14 @@ licence or description in its metadata, so its provenance is unverified and I di
 
 Complex index edits and persistence: `ComplexIndex` now has `update`, `remove` (tombstone, skipped by search), `live_len`, `compact` (keeps the centre),
 persisted tombstones and `append_new_complex`, same semantics and limits as the dense index. 46 tests with the lance feature, 40 default, clippy clean.
+
+Ensemble of the encoder and boosting (AML accounts, HI-Small, `experiments/phase2/aml_ensemble.py`, D=512, 3 seeds, test AP / recall@1%; boosting config chosen
+on validation from 4 configurations; the stack is a 2-feature logistic regression fitted on the validation split only):
+  encoder (MLP head)  0.274 (sd 0.006) / 0.252
+  boosting            0.291 (sd 0.008) / 0.257
+  rank average        0.295 (sd 0.010) / 0.260
+  stack               0.315 (sd 0.008) / 0.277
+The stack beats boosting alone on every seed (by +0.025, +0.024, +0.025 AP), so the encoder carries information the trees do not; the unfitted rank average
+gains little (0.004), so most of the gain needs the validation-fitted weighting. Caveats: synthetic data, HI-Small only so far (HI-Medium and Elliptic
+queued), the stack uses validation labels (20% of accounts) that boosting alone did not use for fitting, so a fair control is boosting retrained on
+train + validation (not run yet), and the gain is 2 to 3 seed standard deviations, not a large effect.
