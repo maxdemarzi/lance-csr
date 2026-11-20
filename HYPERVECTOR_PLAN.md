@@ -697,3 +697,16 @@ Experiments run because of this review:
   retract 15.6 us, update 15.5 us, re-encode 56.9 us, remove 0.001 us, and search 1.85 ms/query before vs 1.57 ms after
   100,000 edits + 1,000 updates + 10,000 removals, i.e. no slowdown. The 4.82 to 7.36 ms rise seen at n = 50,000 is
   therefore most likely noise or memory effects of that run, not a cost of editing or tombstones; I did not isolate it.
+- Literature round 2b (search snippets only; vendor figures are the vendors' own claims). Binary first stage + full-precision
+  rescoring is established vector-database practice, not a new idea: Qdrant documents oversampling plus rescoring (its
+  benchmark reports 1-bit quantization recalling 0.605 of the exact results without rescoring, 0.977 Recall@10 at oversampling 2
+  and 0.988 at 4), Azure AI Search and MongoDB describe the same pattern (MongoDB claims 96% less memory with up to 95% accuracy
+  retained). This agrees with our measurements (binary alone loses 4 to 6 points on Abt-Buy; re-ranking 50 candidates recovers
+  it) and means the index design is a re-derivation of standard practice. What the bundle adds is the exact additive
+  decomposition used for attribution (a stored full-precision bundle serves both rescoring and explanation). Azure notes binary
+  quantization works best on zero-centred embeddings, which holds for our bipolar/FPE bundles.
+- Literature gap: no source found that combines vector-symbolic/hyperdimensional encodings with RAG, knowledge graphs and
+  explainable retrieval; recent graph/hypergraph memory and RAG papers (HyperMem arXiv 2604.08256, HKVM-RAG 2606.07218,
+  HVM-GraphRAG 2607.24861, a confidence/timestamp-aware embedding preprint 2604.20598) use dense embeddings or hypergraphs.
+  That is an open niche for an exact, decomposable, edit-in-place retrieval layer, but also a warning that nobody has shown
+  demand for it.

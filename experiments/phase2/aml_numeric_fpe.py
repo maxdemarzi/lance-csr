@@ -30,6 +30,7 @@ import aml_accounts as aa
 
 DIM = int(sys.argv[1]) if len(sys.argv) > 1 else 512
 SIGMAS = [float(x) for x in sys.argv[2].split(",")] if len(sys.argv) > 2 else [0.5, 1.0, 2.0]
+TRANSFORM = sys.argv[5] if len(sys.argv) > 5 else "zclip"  # zclip | quantile (rank-gauss, fitted on all accounts, unsupervised)
 HOPS = int(sys.argv[4]) if len(sys.argv) > 4 else 1  # 2 adds 2-hop mean embeddings (out-out, in-in)
 MODE = sys.argv[3] if len(sys.argv) > 3 else "sum"  # sum = additive kernel over roles; prod = bind all roles (joint RBF)
 
@@ -44,8 +45,13 @@ def main():
     y = pos.astype(int)
     X, _ = aa.own_features(df, n)
     Z = np.log1p(np.abs(X))
-    Z = (Z - Z.mean(axis=0)) / (Z.std(axis=0) + 1e-9)
-    Z = np.clip(Z, -4, 4).astype(np.float32)
+    if TRANSFORM == "quantile":
+        from sklearn.preprocessing import QuantileTransformer
+
+        Z = np.clip(QuantileTransformer(n_quantiles=1000, output_distribution="normal", subsample=200000, random_state=0).fit_transform(Z), -4, 4).astype(np.float32)
+    else:
+        Z = (Z - Z.mean(axis=0)) / (Z.std(axis=0) + 1e-9)
+        Z = np.clip(Z, -4, 4).astype(np.float32)
     e = df.select("si", "di").unique().filter(pl.col("si") != pl.col("di")).to_numpy()
     A = sparse.csr_matrix((np.ones(len(e), dtype=np.float32), (e[:, 0], e[:, 1])), shape=(n, n))
     Aout, Ain = aa.row_norm(A), aa.row_norm(A.T.tocsr())
@@ -97,7 +103,7 @@ def main():
             sub = np.concatenate([tr[ytr == 1], np.random.default_rng(seed).choice(tr[ytr == 0], size=60000, replace=False)])
             lr = LogisticRegression(max_iter=400, C=0.1, class_weight="balanced").fit(feats(sub), y[sub])
             s = lr.decision_function(feats(te))
-            res.setdefault(f"fpe_{MODE}_h{HOPS}_lr sigma={sigma}", []).append((average_precision_score(yte, s), aa.topk_recall(yte, s)))
+            res.setdefault(f"fpe_{MODE}_h{HOPS}_{TRANSFORM}_lr sigma={sigma}", []).append((average_precision_score(yte, s), aa.topk_recall(yte, s)))
             if sigma == SIGMAS[0]:
                 for name, fit in (
                     ("lr_rawnb", lambda: LogisticRegression(max_iter=500, C=1.0, class_weight="balanced").fit(RN[tr], ytr)),
