@@ -136,6 +136,19 @@ impl HvIndex {
         }
     }
 
+    /// Like `from_parts`, restoring tombstones (ids stay stable, removed records stay removed).
+    pub fn from_parts_with_deleted(dim: usize, bundles: Vec<Bundle>, bins: Vec<Binary>, deleted: Vec<bool>) -> Self {
+        assert_eq!(deleted.len(), bundles.len());
+        let mut idx = Self::from_parts(dim, bundles, bins);
+        idx.deleted = deleted;
+        idx
+    }
+
+    /// Tombstone flags, one per stored record.
+    pub fn deleted_flags(&self) -> &[bool] {
+        &self.deleted
+    }
+
     /// Search: take the `candidates` nearest by Hamming distance, re-rank them by exact cosine,
     /// return the best `k`. With `candidates >= len()` this equals an exact scan.
     pub fn search(&self, query: &Bundle, candidates: usize, k: usize) -> Vec<Hit> {

@@ -36,6 +36,7 @@ fn schema(dim: usize) -> Arc<Schema> {
             false,
         ),
         Field::new("binary", DataType::FixedSizeBinary((dim / 8) as i32), false),
+        Field::new("deleted", DataType::Boolean, false),
     ]))
 }
 
@@ -52,14 +53,28 @@ fn bytes_to_words(bytes: &[u8]) -> Vec<u64> {
 
 /// Write the index to `uri` (a new dataset; an existing one is overwritten).
 pub async fn save(index: &HvIndex, uri: &str) -> Res<()> {
-    if index.has_deleted() {
-        return Err("index has removed records; call compact() before save()".into());
+    write_range(index, uri, 0, WriteMode::Overwrite).await
+}
+
+/// Append the records added since `already_saved` rows were written (ids `already_saved..len`), and nothing else.
+/// New rows carry their own tombstone flags. Tombstones and in-place `update`s of rows that were already saved are NOT written by
+/// this call; use `save` for those.
+pub async fn append_new(index: &HvIndex, uri: &str, already_saved: usize) -> Res<()> {
+    if already_saved > index.len() {
+        return Err("already_saved exceeds the index length".into());
     }
+    if already_saved == index.len() {
+        return Ok(());
+    }
+    write_range(index, uri, already_saved, WriteMode::Append).await
+}
+
+async fn write_range(index: &HvIndex, uri: &str, from: usize, mode: WriteMode) -> Res<()> {
     let dim = index.dim();
     let schema = schema(dim);
     let mut batches = Vec::new();
     let chunk = 8192usize;
-    let mut start = 0usize;
+    let mut start = from;
     while start < index.len() {
         let end = (start + chunk).min(index.len());
         let ids = UInt64Array::from_iter_values(start as u64..end as u64);
@@ -78,9 +93,10 @@ pub async fn save(index: &HvIndex, uri: &str) -> Res<()> {
             .map(|b| words_to_bytes(&b.words))
             .collect();
         let binary = FixedSizeBinaryArray::try_from_iter(bytes.iter().map(|v| v.as_slice()))?;
+        let del = arrow_array::BooleanArray::from(index.deleted_flags()[start..end].to_vec());
         batches.push(Ok(RecordBatch::try_new(
             schema.clone(),
-            vec![Arc::new(ids), Arc::new(bundle), Arc::new(binary)],
+            vec![Arc::new(ids), Arc::new(bundle), Arc::new(binary), Arc::new(del)],
         )?));
         start = end;
     }
@@ -88,7 +104,7 @@ pub async fn save(index: &HvIndex, uri: &str) -> Res<()> {
         RecordBatchIterator::new(batches.into_iter(), schema),
         uri,
         Some(WriteParams {
-            mode: WriteMode::Overwrite,
+            mode,
             ..Default::default()
         }),
     )
@@ -100,12 +116,14 @@ pub async fn save(index: &HvIndex, uri: &str) -> Res<()> {
 pub async fn load(uri: &str) -> Res<HvIndex> {
     let ds = Dataset::open(uri).await?;
     let batches: Vec<RecordBatch> = ds.scan().try_into_stream().await?.try_collect().await?;
-    let mut rows: Vec<(u64, Bundle, Binary)> = Vec::new();
+    let mut rows: Vec<(u64, Bundle, Binary, bool)> = Vec::new();
     let mut dim = 0usize;
     for b in &batches {
         let ids = b.column(0).as_primitive::<arrow_array::types::UInt64Type>();
         let lists = b.column(1).as_fixed_size_list();
         let bins = b.column(2).as_fixed_size_binary();
+        // datasets written before tombstones were persisted have no `deleted` column
+        let dels = b.column_by_name("deleted").map(|c| c.as_boolean().clone());
         dim = lists.value_length() as usize;
         for i in 0..b.num_rows() {
             let vals = lists.value(i);
@@ -117,19 +135,21 @@ pub async fn load(uri: &str) -> Res<HvIndex> {
                     words: bytes_to_words(bins.value(i)),
                     dim,
                 },
+                dels.as_ref().map(|d| d.value(i)).unwrap_or(false),
             ));
         }
     }
     rows.sort_by_key(|r| r.0);
-    let (mut bundles, mut binaries) = (Vec::new(), Vec::new());
-    for (_, b, bin) in rows {
+    let (mut bundles, mut binaries, mut deleted) = (Vec::new(), Vec::new(), Vec::new());
+    for (_, b, bin, d) in rows {
         bundles.push(b);
         binaries.push(bin);
+        deleted.push(d);
     }
     if bundles.is_empty() {
         return Err("dataset has no rows".into());
     }
-    Ok(HvIndex::from_parts(dim, bundles, binaries))
+    Ok(HvIndex::from_parts_with_deleted(dim, bundles, binaries, deleted))
 }
 
 fn complex_schema(dim: usize) -> Arc<Schema> {
@@ -310,6 +330,50 @@ mod tests {
         let uri2 = uri2.to_str().unwrap();
         save_complex(&plain, uri2).await.unwrap();
         assert!(!load_complex(uri2).await.unwrap().has_center());
+    }
+
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn tombstones_and_appended_rows_persist() {
+        let dim = 128;
+        let mk = |seed: u64| {
+            let mut v = vec![0i32; dim];
+            let mut z = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+            for x in v.iter_mut() {
+                z ^= z << 13;
+                z ^= z >> 7;
+                z ^= z << 17;
+                *x = if z & 1 == 0 { 3 } else { -3 };
+            }
+            crate::Bundle(v)
+        };
+        let mut idx = HvIndex::new(dim);
+        for s in 0..40u64 {
+            idx.add(mk(s + 1));
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let uri = dir.path().join("t.lance");
+        let uri = uri.to_str().unwrap();
+        save(&idx, uri).await.unwrap();
+        // edits: add 10 records, remove two
+        for s in 40..50u64 {
+            idx.add(mk(s + 1));
+        }
+        idx.remove(3);
+        idx.remove(45);
+        append_new(&idx, uri, 40).await.unwrap();
+        // the append carries the new rows (with their own flags) but not the tombstone on the already-saved row 3
+        let partial = load(uri).await.unwrap();
+        assert_eq!(partial.len(), 50);
+        assert!(partial.is_deleted(45) && !partial.is_deleted(3));
+        save(&idx, uri).await.unwrap();
+        let back = load(uri).await.unwrap();
+        assert_eq!(back.len(), 50);
+        assert_eq!(back.live_len(), 48);
+        assert!(back.is_deleted(3) && back.is_deleted(45));
+        let q = mk(46);
+        assert_eq!(idx.search(&q, 50, 5), back.search(&q, 50, 5));
+        assert_ne!(back.search(&q, 50, 1)[0].id, 45);
     }
 
     #[tokio::test(flavor = "multi_thread")]

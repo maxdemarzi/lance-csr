@@ -92,16 +92,21 @@ def evaluate(name, s):
     print(f"{name:<26} AP {average_precision_score(yt, st):.3f} | " + "  ".join(f"{k} {v:.3f}" for k, v in out.items()) + f" | EM prior est {pi_hat:.3f} (true test {yt.mean():.3f}, val {prior_val:.3f})", flush=True)
 
 
-theta = np.random.default_rng(0).standard_normal((93, 1024)).astype(np.float32)
-own = np.exp(1j * ((Z @ theta) * 0.1)).astype(np.complex64)
-Fm = np.hstack([own.real, own.imag, (Aout @ own).real, (Aout @ own).imag, (Ain @ own).real, (Ain @ own).imag])
-for tag, kw in (("fpe_nb balanced C=0.01", dict(class_weight="balanced")), ("fpe_nb unweighted C=0.01", dict())):
-    lr = LogisticRegression(max_iter=500, C=0.01, **kw).fit(Fm[tr], y[tr])
-    s = np.full(n, -1e9)
-    s[va | te] = lr.decision_function(Fm[va | te])
-    evaluate(tag, s)
-NB = np.hstack([X[:, :93], Aout @ Z, Ain @ Z])
-gb = HistGradientBoostingClassifier(learning_rate=0.1, max_leaf_nodes=63, max_iter=300, early_stopping=False, random_state=0).fit(NB[tr], y[tr])
-s = np.full(n, -1.0)
-s[va | te] = gb.predict_proba(NB[va | te])[:, 1]
-evaluate("gbm_local_nb (63 leaves)", s)
+def main():
+    theta = np.random.default_rng(0).standard_normal((93, 1024)).astype(np.float32)
+    own = np.exp(1j * ((Z @ theta) * 0.1)).astype(np.complex64)
+    Fm = np.hstack([own.real, own.imag, (Aout @ own).real, (Aout @ own).imag, (Ain @ own).real, (Ain @ own).imag])
+    for tag, kw in (("fpe_nb balanced C=0.01", dict(class_weight="balanced")), ("fpe_nb unweighted C=0.01", dict())):
+        lr = LogisticRegression(max_iter=500, C=0.01, **kw).fit(Fm[tr], y[tr])
+        s = np.full(n, -1e9)
+        s[va | te] = lr.decision_function(Fm[va | te])
+        evaluate(tag, s)
+    NB = np.hstack([X[:, :93], Aout @ Z, Ain @ Z])
+    gb = HistGradientBoostingClassifier(learning_rate=0.1, max_leaf_nodes=63, max_iter=300, early_stopping=False, random_state=0).fit(NB[tr], y[tr])
+    s = np.full(n, -1.0)
+    s[va | te] = gb.predict_proba(NB[va | te])[:, 1]
+    evaluate("gbm_local_nb (63 leaves)", s)
+
+
+if __name__ == "__main__":
+    main()
