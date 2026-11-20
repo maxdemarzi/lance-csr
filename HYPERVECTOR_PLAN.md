@@ -1146,3 +1146,11 @@ Item 6 (threshold rules) partly closed, Elliptic, `experiments/phase3/elliptic_t
 So a smoother calibrator (Platt or beta) is better than isotonic for the encoder: the gap to boosting after thresholding narrows from about 0.045 to
 0.025 F1. The few-label rule is a different information setting (needs labels in the deployment window); about 200 labels is enough to be within
 0.02 of the oracle. Still one dataset and one split; EM can fail under other shifts.
+
+Item 5 (nonlinear head / larger D), HI-Small, `experiments/phase2/aml_fpe_head.py`, joint-RBF FPE sigma 0.35, 2 seeds (0, 1), MLP epoch chosen on the
+validation split (one hidden layer of 256, not otherwise tuned):
+  D=256:  logistic head AP 0.236 / recall@1% 0.237 | MLP head AP 0.275 / 0.256
+  D=1024: logistic head AP 0.254 / 0.245           | MLP head AP 0.280 / 0.259
+Tuned boosting (own + neighbour means) is AP 0.291 on HI-Small, so the encoder with an MLP head reaches 94% (D=256) to 96% (D=1024) of it, up from
+85% with the logistic head. Most of the gain comes from the head, not from D. Caveats: 2 seeds, the MLP had no hyperparameter search (the boosting
+grid had 8 configurations), synthetic data, and HI-Medium has not been rerun with the MLP head.
