@@ -1218,3 +1218,7 @@ The stack beats boosting alone on every seed (by +0.025, +0.024, +0.025 AP), so 
 gains little (0.004), so most of the gain needs the validation-fitted weighting. Caveats: synthetic data, HI-Small only so far (HI-Medium and Elliptic
 queued), the stack uses validation labels (20% of accounts) that boosting alone did not use for fitting, so a fair control is boosting retrained on
 train + validation (not run yet), and the gain is 2 to 3 seed standard deviations, not a large effect.
+
+Ensemble at HI-Medium (2,077,023 accounts, D=256, ONE seed, same protocol): encoder 0.395 / 0.280 | boosting 0.391 / 0.279 | rank average 0.408 / 0.288 |
+stack 0.420 / 0.298. The stack is +0.029 AP over boosting, in line with HI-Small (+0.024), but this is a single seed and the train + validation control for
+boosting has not been run at this scale. The HI-Small rerun with that control (3 seeds) is in progress.

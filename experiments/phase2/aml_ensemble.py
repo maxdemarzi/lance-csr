@@ -2,6 +2,7 @@
 
 Same task, features, splits and models as aml_fpe_head.py and aml_gbm_tune.py, scored on the same test accounts:
   enc   joint-RBF FPE (sigma 0.35, D given by argv[1]) + neighbour means + MLP head (epoch chosen on validation AP)
+  gbm_trval  the selected boosting configuration retrained on train + validation (control for the stack's use of validation labels)
   gbm   boosting on own + neighbour-mean features, configuration chosen on validation AP from 4 configurations
 Ensembles, using only validation labels to fit anything:
   rank_avg  mean of the two models' score ranks (no fitting)
@@ -58,7 +59,7 @@ def main():
         parts = [own[idx], Aout[idx] @ own, Ain[idx] @ own]
         return np.hstack([x for p in parts for x in (p.real, p.imag)]).astype(np.float32)
 
-    names = ["enc", "gbm", "rank_avg", "stack"]
+    names = ["enc", "gbm", "gbm_trval", "rank_avg", "stack"]
     res = {k: [] for k in names}
     for seed in SEEDS:
         tr, te = train_test_split(np.arange(n), test_size=0.2, stratify=y, random_state=seed)
@@ -75,9 +76,12 @@ def main():
             m = HistGradientBoostingClassifier(learning_rate=lr, max_leaf_nodes=leaves, l2_regularization=l2, max_iter=300, early_stopping=False, class_weight="balanced", random_state=seed).fit(RN[tr], y[tr])
             ap_va = average_precision_score(y[va], m.predict_proba(RN[va])[:, 1])
             if best is None or ap_va > best[0]:
-                best = (ap_va, m.predict_proba(RN[va])[:, 1], m.predict_proba(RN[te])[:, 1])
-        _, gbm_va, gbm_te = best
-        sc = {"enc": enc_te, "gbm": gbm_te}
+                best = (ap_va, m.predict_proba(RN[va])[:, 1], m.predict_proba(RN[te])[:, 1], (lr, leaves, l2))
+        _, gbm_va, gbm_te, (blr, bleaves, bl2) = best
+        # control: the same configuration retrained on train + validation (the stack also uses the validation labels)
+        tv = np.concatenate([tr, va])
+        gtv = HistGradientBoostingClassifier(learning_rate=blr, max_leaf_nodes=bleaves, l2_regularization=bl2, max_iter=300, early_stopping=False, class_weight="balanced", random_state=seed).fit(RN[tv], y[tv])
+        sc = {"enc": enc_te, "gbm": gbm_te, "gbm_trval": gtv.predict_proba(RN[te])[:, 1]}
         sc["rank_avg"] = rankdata(enc_te) + rankdata(gbm_te)
         # stack: logistic on z-scored logit scores, fitted on validation
         lg = lambda p: np.log(np.clip(p, 1e-6, 1 - 1e-6) / (1 - np.clip(p, 1e-6, 1 - 1e-6)))
