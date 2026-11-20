@@ -844,3 +844,50 @@ Ranked improvement leads (expected value for effort; none of these is verified b
 5. Strengthen the explanation evidence with a normalised-AOPC style test against several baselines.
 6. Multi-hop: PathHD-style non-commutative (GHRR) path binding is the only literature-backed route; it needs a dataset we can
    actually download and a benchmark with trustworthy labels.
+
+## Multi-hop retrieval on real data: MetaQA (2026-11-19; dataset supplied by the user; CC BY 3.0, see DATASETS.md)
+
+Setup (`experiments/phase3/metaqa_eval.py`, `metaqa_link.py`): knowledge base of 134,741 triples over 43,234 entities and 9 relations
+(directed_by, written_by, starred_actors, has_genre, has_tags, in_language, release_year and two small rating relations); test
+questions of 1, 2 and 3 hops with a topic entity in brackets; the relation path is the ORACLE path derived from the question-type
+annotation (e.g. actor_to_movie_to_director), so no question parsing or relation prediction is evaluated, only retrieval and
+traversal. Findings about the data: MetaQA's gold answers equal exact traversal with the topic entity removed at every step
+(verified on 300 questions per hop count: exact match 1.000 at 2 and 3 hops, 0.940 exact match / 0.980 F1 at 1 hop; the 1-hop
+set comes from WikiMovies and differs from the triple store in about 6% of questions). My first run scored the hypervector
+memory against plain traversal (which includes the topic entity); that reference was wrong and its numbers are superseded
+(kept as `metaqa_v1_superseded.out`, not committed); the corrected run below scores against the real gold answers.
+
+(1) Pure hypervector graph memory (`metaqa_eval.py 1024,4096,16384 300`): M[e] = sum over outgoing and reverse edges of
+relation_vector x entity_vector (MAP); one hop sums the memories of the current set, unbinds the relation and keeps entities
+with score > 0.5; nothing else is consulted. Answer-set F1 (precision, recall; exact-set match), 300 questions per hop count
+(100 at D=16384):
+    D=1024:   1-hop not shown in the tail I kept; 2-hop 0.622 (P 0.596, R 0.979; EM 0.527); 3-hop 0.090 (P 0.080, R 0.847; EM 0.057)
+    D=4096:   1-hop 0.980 (EM 0.940, equal to exact traversal); 2-hop 0.892 (P 0.883, R 0.996; EM 0.847); 3-hop 0.305 (P 0.290, R 0.939; EM 0.250)
+    D=16384:  1-hop 0.975 (EM 0.930); 2-hop 0.969 (P 0.967, R 0.999; EM 0.960); 3-hop 0.590 (P 0.569, R 0.983; EM 0.500)
+Reading: the memory never loses answers (recall 0.85 to 1.00) but its precision falls with depth because the number of bundled
+terms grows with every hop and the noise per entity score is about sqrt(terms / D): at 3 hops a 16x larger D (1,024 to 16,384)
+lifts F1 only from 0.09 to 0.59. Pure hypervector multi-hop therefore needs very large dimensions, and the memory is
+43,234 x D integers (about 2.8 GB at D=16,384 in float32). Exact traversal is perfect (F1 1.000 at 2 and 3 hops) and far cheaper
+when the path is known, so this experiment measures the capacity limit of a bundled graph memory; it is not an argument for using
+one.
+(2) Hypervector shortlist plus exact verification: the same memory with a permissive threshold (0.25), every candidate then checked
+against the exact adjacency of the current set: 2-hop F1 0.997 (D=1024), 0.999 (4096), 1.000 (16384); 3-hop F1 0.928 / 0.981 / 0.997
+(precision 0.98 to 1.00, recall 0.892 / 0.966 / 0.994). That is the shortlist recall of the memory, not a useful system: the
+verification step uses the exact adjacency, which by itself already yields the answer when the path is known.
+(3) Typo-robust entity linking in front of exact traversal (`metaqa_link.py`, one run, 300 questions per hop count, one codebook
+seed): each topic mention is corrupted (every character replaced or swapped with probability p), linked to an entity, and the
+answer is exact traversal from the linked entity. Answer F1 for 2-hop questions (1-hop and 3-hop are similar; the full tables are in
+the run output) at p = 0 / 0.05 / 0.1 / 0.2: exact string lookup 0.99 / 0.55 / 0.31 / 0.11; character-trigram TF-IDF (sklearn)
+0.99 / 0.94 / 0.84 / 0.60; hypervector trigram sketch (IDF-weighted, D=4096) 0.99 / 0.97 / 0.86 / 0.66; TF-IDF restricted to
+the entity type of the oracle path 1.00 / 0.97 / 0.88 / 0.71; hypervector sketch restricted to that type 1.00 / 0.99 / 0.91 / 0.75.
+Link accuracy tracks answer F1 closely (3-hop: sketch + type constraint 1.00 / 0.96 / 0.87 / 0.73 exact-match). With no typos
+exact lookup links only 96% to 99% of mentions because some names are ambiguous, and the type constraint fixes that (to 1.00).
+Reading: this is the one place where the fuzzy-front-end plus exact-back-end design pays off clearly on real multi-hop data:
+exact lookup breaks with a few typos while a trigram index keeps answers correct, and the hypervector sketch is 3 to 6 points
+better than the sklearn TF-IDF linker. Caveat: that gap is most likely due to my different trigram definition (whole-string
+trigrams with padding, set-valued) rather than to hypervector algebra, since a bound-token sum with IDF weights is a random
+projection of a TF-IDF vector; I did not test this, did not repeat over seeds, and the questions come from a template-based
+benchmark with clean entity names.
+Net for the multi-hop gap: closed on real data with the oracle path. It does not support a pure hypervector multi-hop memory at
+practical dimensions; it does support hypervector fuzzy linking feeding an exact graph. Not tested: relation prediction from
+the question text, PathHD-style non-commutative path scoring against candidate paths, the NTM-paraphrased questions.
