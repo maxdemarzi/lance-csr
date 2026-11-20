@@ -42,7 +42,7 @@ def main():
     if VARIANT == "raw":
         S = np.where(F >= 0, 1.0, -1.0).astype(np.float32)  # sign codes as +-1 floats; dot = (bits - 2*Hamming), no int8 overflow
     else:
-        mu = F.mean(axis=0, keepdims=True)
+        mu = np.median(F, axis=0, keepdims=True) if VARIANT == "median" else F.mean(axis=0, keepdims=True)
         G = F - mu
         if VARIANT == "rotated":
             Rm, _ = np.linalg.qr(np.random.default_rng(1).standard_normal((2 * D, 2 * D)))

@@ -13,7 +13,7 @@ pub mod index;
 pub mod scaler;
 #[cfg(feature = "lance")]
 pub mod store;
-pub use cindex::{CHit, ComplexIndex};
+pub use cindex::{fit_center, CHit, ComplexIndex};
 pub use fpe::{CVec, Fpe};
 pub use index::{Hit, HvIndex};
 pub use scaler::QuantileScaler;

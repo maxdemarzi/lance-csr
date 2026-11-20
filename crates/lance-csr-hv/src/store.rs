@@ -165,6 +165,9 @@ fn f32_list(values: Vec<f32>, dim: usize) -> Result<FixedSizeListArray, arrow_sc
 /// Write a [`ComplexIndex`] to `uri` (a new dataset; an existing one is overwritten): `id`, `re` and `im`
 /// (FixedSizeList<Float32, dim>) and the sign code `binary` (FixedSizeBinary(2 * dim / 8)).
 pub async fn save_complex(index: &ComplexIndex, uri: &str) -> Res<()> {
+    if index.has_center() {
+        return Err("a centred ComplexIndex cannot be saved yet: the centre is not persisted, so reloaded sign codes would not match new queries".into());
+    }
     let dim = index.dim();
     let schema = complex_schema(dim);
     let mut batches = Vec::new();

@@ -12,6 +12,11 @@ pub struct ComplexIndex {
     dim: usize,
     recs: Vec<CVec>,
     bins: Vec<Binary>,
+    /// Optional per-coordinate offset (length `2 * dim`, real parts then imaginary parts) subtracted before taking signs.
+    /// FPE records are not zero-mean, so uncentred sign bits are skewed and carry less information; centring with the mean of
+    /// a sample of records (the mean, in the earlier experiment) was worth about +0.03 overlap@10 on 2 million real vectors
+    /// (see `HYPERVECTOR_PLAN.md`); `fit_center` now uses the median, which balances the bits.
+    center: Option<Vec<f32>>,
 }
 
 /// A ranked hit.
@@ -22,11 +27,35 @@ pub struct CHit {
     pub score: f64,
 }
 
-fn sign_code(v: &CVec) -> Binary {
+fn sign_code(v: &CVec, center: Option<&[f32]>) -> Binary {
     let mut signs = Vec::with_capacity(2 * v.dim());
     signs.extend_from_slice(&v.re);
     signs.extend_from_slice(&v.im);
+    if let Some(c) = center {
+        for (x, m) in signs.iter_mut().zip(c) {
+            *x -= m;
+        }
+    }
     Binary::from_signs(&signs)
+}
+
+/// Per-coordinate MEDIAN of `records` in the layout `ComplexIndex::new_centered` expects (real parts, then imaginary parts).
+/// The median (not the mean) makes each sign bit about equally likely to be set, which maximises the information in a sign
+/// code; FPE coordinates are skewed (cosines pile up near +1), so the mean leaves the bits unbalanced.
+pub fn fit_center(records: &[CVec]) -> Vec<f32> {
+    assert!(!records.is_empty());
+    let d = records[0].dim();
+    let mut c = vec![0.0f32; 2 * d];
+    let mut col = vec![0.0f32; records.len()];
+    for (i, slot) in c.iter_mut().enumerate() {
+        for (k, r) in records.iter().enumerate() {
+            col[k] = if i < d { r.re[i] } else { r.im[i - d] };
+        }
+        let mid = col.len() / 2;
+        col.select_nth_unstable_by(mid, |a, b| a.partial_cmp(b).unwrap());
+        *slot = col[mid];
+    }
+    c
 }
 
 impl ComplexIndex {
@@ -37,7 +66,21 @@ impl ComplexIndex {
             dim,
             recs: Vec::new(),
             bins: Vec::new(),
+            center: None,
         }
+    }
+
+    /// Like `new`, but sign codes are taken after subtracting `center` (length `2 * dim`; see [`fit_center`]).
+    /// The centre is fixed at construction: records added later are encoded with it, so fit it on a representative sample.
+    pub fn new_centered(dim: usize, center: Vec<f32>) -> Self {
+        assert_eq!(center.len(), 2 * dim);
+        let mut idx = Self::new(dim);
+        idx.center = Some(center);
+        idx
+    }
+
+    pub fn has_center(&self) -> bool {
+        self.center.is_some()
     }
 
     pub fn len(&self) -> usize {
@@ -50,7 +93,7 @@ impl ComplexIndex {
 
     pub fn add(&mut self, rec: CVec) -> usize {
         assert_eq!(rec.dim(), self.dim);
-        self.bins.push(sign_code(&rec));
+        self.bins.push(sign_code(&rec, self.center.as_deref()));
         self.recs.push(rec);
         self.recs.len() - 1
     }
@@ -81,14 +124,19 @@ impl ComplexIndex {
         assert_eq!(recs.len(), bins.len());
         assert!(recs.iter().all(|r| r.dim() == dim));
         assert!(bins.iter().all(|b| b.dim == 2 * dim));
-        Self { dim, recs, bins }
+        Self {
+            dim,
+            recs,
+            bins,
+            center: None,
+        }
     }
 
     /// Hamming scan for `candidates`, exact complex-cosine re-rank, best `k`.
     /// With `candidates >= len()` this equals an exact scan.
     pub fn search(&self, query: &CVec, candidates: usize, k: usize) -> Vec<CHit> {
         assert_eq!(query.dim(), self.dim);
-        let q = sign_code(query);
+        let q = sign_code(query, self.center.as_deref());
         let mut ham: Vec<(u32, usize)> = self
             .bins
             .iter()
@@ -200,6 +248,57 @@ mod tests {
             }
         }
         assert!(found >= trials - 1, "found {found}/{trials}");
+    }
+
+    #[test]
+    fn centring_balances_the_sign_bits_of_non_zero_mean_records() {
+        // small sigma makes the cosine half of an FPE record strongly positive on average
+        let f = Fpe::new(256, 21, 0.3);
+        let recs: Vec<CVec> = (0..400).map(|i| encode(&f, &rec_features(i))).collect();
+        let density = |idx: &ComplexIndex| {
+            let ones: u32 = idx
+                .bins()
+                .iter()
+                .map(|b| b.words.iter().map(|w| w.count_ones()).sum::<u32>())
+                .sum();
+            f64::from(ones) / (idx.len() as f64 * 512.0)
+        };
+        let mut plain = ComplexIndex::new(256);
+        let mut centred = ComplexIndex::new_centered(256, fit_center(&recs));
+        for r in &recs {
+            plain.add(r.clone());
+            centred.add(r.clone());
+        }
+        let (dp, dc) = (density(&plain), density(&centred));
+        assert!(dp > 0.6, "uncentred bit density {dp}");
+        assert!((dc - 0.5).abs() < 0.03, "centred bit density {dc}");
+    }
+
+    #[test]
+    fn centred_index_finds_noisy_copies_and_equals_exact_scan_with_all_candidates() {
+        let f = Fpe::new(256, 22, 0.8);
+        let recs: Vec<CVec> = (0..2000).map(|i| encode(&f, &rec_features(i))).collect();
+        let mut idx = ComplexIndex::new_centered(256, fit_center(&recs));
+        for r in &recs {
+            idx.add(r.clone());
+        }
+        for &t in &[3usize, 500, 1999] {
+            let mut x = rec_features(t);
+            x[1] += 0.05;
+            let hits = idx.search(&encode(&f, &x), 40, 1);
+            assert_eq!(hits[0].id, t);
+        }
+        let q = encode(&f, &rec_features(77));
+        let two = idx.search(&q, idx.len(), 5);
+        let mut exact: Vec<CHit> = (0..idx.len())
+            .map(|i| CHit {
+                id: i,
+                score: q.cosine(idx.get(i).unwrap()),
+            })
+            .collect();
+        exact.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap().then(a.id.cmp(&b.id)));
+        exact.truncate(5);
+        assert_eq!(two, exact);
     }
 
     #[test]

@@ -947,3 +947,19 @@ are documented (HyperEmbed and others) but I found no direct accuracy comparison
    relations: question text -> relation path (classifier) -> fuzzy entity link (trigram sketch) -> exact traversal; the weak link in the
    hypervector version is the text classifier, not the linking or traversal. Caveats: 3,000 training questions, one seed, topic entity
    given (not extracted), only the NTM paraphrases (no human paraphrases).
+
+4. Centred sign codes in Rust and extended Python bindings (verified this session: Rust 40 tests pass with default features, 9 Python
+   tests pass, clippy `-D warnings` clean on both crates; tests run in the lean target directory).
+   - `ComplexIndex::new_centered(dim, center)` and `fit_center(records)`: sign codes are taken after subtracting a per-coordinate
+     offset. A first version used the mean; a test showed the centred bit density was 0.563, not 0.5, because FPE cosines are
+     skewed, so `fit_center` now returns the per-coordinate MEDIAN (balanced bits, test asserts density within 0.03 of 0.5 versus
+     above 0.6 uncentred). On the 2,077,023 real account vectors the median variant gave overlap@10 of 0.49 / 0.77 / 0.82 / 0.86 at
+     K = 10 / 50 / 200 / 1000, the same as the mean (0.49 / 0.77 / 0.83 / 0.87) and slightly above raw sign codes (0.46 / 0.74 / 0.81
+     / 0.86); top-1 recall stays 1.00. So centring is a small, cheap gain (about 0.03 at small K), not a fix. A centred index cannot
+     be persisted yet (the centre is not stored; `save_complex` refuses it rather than silently producing codes that would not match
+     new queries).
+   - Python bindings now also expose: `HvIndex.update / add_fact / remove / is_deleted / live_len / compact`; `ComplexIndex(dim,
+     center=None)` with `add / add_many / search`; `fit_center`; `fpe_joint`; `QuantileScaler(values, n_quantiles, clip)` with
+     `transform / transform_many`. Tests (3 new files-worth, 9 total) cover exact add/remove restoration, update, tombstones and
+     compaction, scaler normality and monotonicity, complex-index recovery of noisy copies with and without centring, and input
+     validation. This closes the "Python bindings for ComplexIndex, QuantileScaler and the incremental-update methods" item.
