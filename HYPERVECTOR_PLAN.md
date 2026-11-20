@@ -1060,3 +1060,9 @@ Literature round 3b (search snippets only; most sources are vendor blogs or pres
     fold-to-fold spread (0.013 to 0.080) is larger than most of these gaps on the small sets, GIN got one repeat and no tuning, and the data
     are the cleaned mirror, not the standard splits, so none of this is comparable to published numbers. This completes the GNN-baseline
     gap on both a node task (Elliptic) and graph classification (TU sets); GNNs were not run on the AMLworld tasks.
+
+11. Rank fusion on DBLP-ACM (same script; saturated set): recall@1 / MRR: dense 0.9825 / 0.9902; TF-IDF 0.9843 / 0.9918; hdc_idf 0.9831 / 0.9910;
+    projected hybrid 0.9850 / 0.9922; RRF(hdc_idf, dense) 0.9850 / 0.9917; RRF(tfidf, dense) 0.9847 / 0.9916; RRF(all three) 0.9846 / 0.9917;
+    cross-encoder re-rank of the hybrid top-10 0.9856 / 0.9921. Every method is within 0.0031 recall@1 of every other, so the set cannot
+    separate the strategies; the Abt-Buy result above (fusion worse than dense, cross-encoder worse than the hybrid) stands as the only
+    informative entity-resolution fusion evidence.
