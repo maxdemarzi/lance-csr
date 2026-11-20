@@ -733,3 +733,11 @@ Experiments run because of this review:
   first test-count line did not print; I only noticed after committing the scaler entry above. Re-verified in a clean separate
   directory (`target/lean`, debug info off): 38 tests pass with default features and 41 with `--features lance`, both as
   stated. I did not delete the corrupt file; use the lean directory (or delete `target/debug`) for test runs.
+- AMLworld HI-Medium account detection (`aml_numeric_fpe.py 256 0.35,0.5 prod 1 quantile` with `AML_TRANS` pointing at the
+  3.03 GB HI-Medium transactions; 2,077,023 accounts, 41,857 positive = 2.0%, 2,998,917 unique edges; same split, metric,
+  readout and 3 seeds as HI-Small; D=256 complex per component to keep memory safe, rank-transformed log features). AP /
+  recall@1%: FPE joint-RBF sigma 0.35: 0.291 / 0.213; sigma 0.5: 0.296 / 0.216; boosting own-only 0.281 / 0.205; boosting
+  own + neighbour means 0.352 / 0.248; logistic regression own + neighbour means 0.113 / 0.102. So at 4x the accounts the
+  hypervector linear readout reaches 84% of boosting's AP (0.296 vs 0.352) and beats own-features-only boosting (0.281)
+  with only 256 complex dimensions per component; the ratio on HI-Small was 87% to 93%. Consistent picture across both
+  scales: close to, not above, boosting. Synthetic data; boosting untuned; one dimension and two sigma values.
