@@ -1168,3 +1168,16 @@ For comparison, same task: tuned boosting 0.291, encoder + MLP head 0.28, encode
 direction-aware aggregation helps a lot (0.077 to 0.116), which matches the encoder keeping out/in separate. Caveat: one untuned configuration per GNN
 and 2 seeds; a tuned or deeper/wider GNN, or one using edge features (amounts, timestamps), could do much better, so this shows only that a plain node-feature
 GNN is not a strong baseline on this task, not that GNNs cannot do it. HI-Medium was not run (about 25 minutes per HI-Small model already).
+
+Item 1 (PathHD-style compositional path scoring), MetaQA, `experiments/phase3/metaqa_pathhd.py`, vanilla template questions, topic given, 3 random draws holding
+out 30% of question types (6 of 21 at 2-hop, 4 of 15 at 3-hop), 4,000 training and 2,000 test questions, candidates = all question types of that hop count.
+Path accuracy (mean over draws):
+                      2-hop seen  2-hop held-out | 3-hop seen  3-hop held-out
+  pathhd (per-position hypervector memories, summed cosine)   0.953   0.389 | 0.907   0.567
+  tfidf_pos (same factorisation, TF-IDF + logistic regression per position)   1.000   0.638 | 1.000   0.849
+  whole_hdc (whole-path class memory)                          0.984   0.000 | 0.969   0.000
+Reading: factorising the path by position does let a hypervector memory name paths it never saw whole (0 to 0.39 / 0.57), but a TF-IDF classifier with the
+identical factorisation is clearly better (0.64 / 0.85) and perfect on seen types, and the whole-path hypervector classifier is better than the
+factorised one on seen types. So the compositional benefit comes from the factorisation, not from hypervectors; this is NOT evidence for hypervectors here.
+Caveats: template (vanilla) questions only, no paraphrase, no LLM-generated candidate paths as in the PathHD paper (candidates are the schema's types),
+the position of a step is not marked in the text so a bag-of-n-grams memory is a weak position detector, 3 draws, one encoder setting (D=4096).
