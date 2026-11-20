@@ -779,3 +779,68 @@ Still open or only partly closed:
 9. Quantile scaler is not yet wired into a Rust end-to-end example (the Python experiments use it; Rust only has the tested unit).
 10. Licenses for Elliptic, WDC, the cleaned TU mirror and the Kaggle AMLworld page remain unverified; results from them are for
     internal use only (see DATASETS.md).
+
+## Improvement-area research (2026-11-19, search snippets and abstracts only; I have not read the full papers or reproduced them)
+
+Areas researched and what the sources say:
+1. Binary first stage (our recall problem). RaBitQ (SIGMOD 2024, arXiv 2405.12497) is a 1-bit quantizer with a random rotation
+   before the sign step and a provable O(1/sqrt(D)) error bound on the distance estimate, claimed to beat product quantization;
+   Extended RaBitQ gives 2 to 4 bits per dimension with an asymptotically optimal bound (quantization slows at higher bit
+   widths); LanceDB, our storage layer, already ships a RaBitQ index (feature blog). Sign-only codes lack the bound.
+2. Thresholds under shift (our Elliptic F1 gap). Calibration papers (arXiv 2401.05240 on bank-account fraud) report isotonic and
+   beta calibration holding up better than Platt scaling when training and test differ, recommend decoupling the threshold from the
+   model so it can be re-set after deployment, and argue shift usually breaks the threshold rather than the signal. Elliptic
+   papers (EvolveGCN arXiv 1902.10191, the original GCN study arXiv 1908.02591) document the step-43 darknet-market shutdown after
+   which every method degrades, including a random forest retrained at every step; the one GitHub comparison I found shows trees
+   matching or beating GNNs on this split (unverified).
+3. Closing the gap to boosting on tabular data (our AML accounts). No source I found shows kernel or hypervector features beating
+   tuned boosting; a 2026 benchmark roundup says boosting still leads on large tabular tasks and tabular foundation models on small
+   ones; random-feature representation boosting (arXiv 2501.18283) combines random features with boosting-style training; I found
+   nothing on random Fourier features with heavy-tailed inputs, so our rank-transform finding is not backed by a source here.
+4. Matching accuracy (Abt-Buy, WDC). Rank fusion of lexical and dense retrieval (reciprocal rank fusion, k=60 by convention) is the
+   standard hybrid; a fusion-function analysis (arXiv 2210.11934) found convex combination can beat RRF, so results are mixed; a
+   product-linking paper argues blocking recall caps pipeline recall and cross-encoder re-ranking supplies precision. Our
+   random-projection hybrid is a fusion variant; RRF and cross-encoder re-ranking were not tested.
+5. Training the hypervector classifier (our few-shot and pattern results). Perceptron-style retraining, OnlineHD (similarity-weighted
+   update, single pass), AdaptHD (learning-rate schedules), LeHDC and a 2026 margin-based variant (arXiv 2603.03830) all improve on
+   plain prototype summing; a review notes no guidance for choosing the OnlineHD learning rate. Our class memories are plain sums.
+6. Multi-hop. PathHD (arXiv 2512.09369) scores relation paths with block-diagonal GHRR hypervectors (non-commutative binding keeps
+   order and direction), top-K by cosine, one LLM call per query; claims 40 to 60% lower latency and 3 to 5x lower GPU memory, on
+   WebQSP, CWQ and GrailQA, with no independent replication found; two of those datasets were audited as roughly half incorrect.
+7. Explanation evaluation. 2024 to 2026 papers criticise deletion/insertion and comprehensiveness/sufficiency faithfulness metrics
+   for depending on the baseline and creating out-of-distribution inputs (arXiv 2512.11433, 2601.03089), and propose normalised AOPC
+   (ACL 2025) and soundness/completeness (TMLR 2024). Our explanation test is a precision-of-top-3 proxy and has none of these
+   controls.
+
+Experiments run in response (this round):
+- Elliptic ranking vs threshold diagnostic (`experiments/phase3/elliptic_diag.py`; same split and selected configurations as
+  `elliptic_tune.py`). Test AP / F1 at the validation-chosen threshold / ORACLE best-threshold F1 on test (uses test labels, only to
+  separate ranking from threshold): fpe_nb 0.803 / 0.674 / 0.795; boosting local + neighbour means 0.796 / 0.751 / 0.805. At the
+  validation threshold fpe_nb flags 8.1% of test nodes (precision 0.607, recall 0.757) against 6.5% truly illicit; boosting flags
+  6.2% (precision 0.771, recall 0.732). The validation window (steps 30-34) is 16.8% illicit and the test window 6.5%, a prior
+  shift. So the encoders rank equally well (oracle F1 within 0.01) and the F1 deficit is entirely threshold transfer. A flag-rate
+  rule (flag the top 16.8%, the validation prevalence) is worse for both (F1 0.464 / 0.447). Logistic head without class weights,
+  same features: C=0.01: AP 0.802, F1 0.700 (flags 7.3%), oracle 0.800; C=0.1: AP 0.792, F1 0.590, oracle 0.791; C=1: AP 0.785,
+  F1 0.538, oracle 0.779. Dropping the class weights narrows the F1 gap from 0.077 to 0.051 but does not close it, and less
+  regularisation widens it. Not tried: isotonic or beta calibration with a re-set threshold, prior-shift correction with an
+  estimated test prevalence, recency-weighted validation.
+- RaBitQ-style first stage (`real_index_recall.py` with variants; 2,077,023 real account vectors, D=256 complex, 100 queries, same
+  protocol as before). Overlap@10 with the exact top-10 at K = 10 / 50 / 200 / 1000 (top-1 recall is 1.00 throughout): raw sign
+  codes 0.46 / 0.74 / 0.81 / 0.86; mean-centred sign codes 0.49 / 0.77 / 0.83 / 0.87; centred and randomly rotated (RaBitQ-style)
+  0.47 / 0.76 / 0.82 / 0.86. Centring helps by about 0.02 to 0.03; the random rotation adds nothing here (our FPE coordinates are
+  already near-random projections). The remaining loss looks intrinsic to 512 one-bit codes on clustered near-ties; multi-bit codes
+  (Extended RaBitQ) or larger D are the untested next lever, and LanceDB's native RaBitQ index could replace our brute-force pass.
+
+Ranked improvement leads (expected value for effort; none of these is verified beyond what is stated above):
+1. Fix threshold transfer for the hypervector classifiers: since ranking quality already equals boosting on Elliptic, test isotonic
+   or beta calibration with a re-set threshold, a prior-shift correction, and recency-weighted validation. Cheap, directly targets the
+   largest measured deficit.
+2. Replace plain class-memory sums with similarity-weighted (OnlineHD) or perceptron-style retraining and measure the few-shot gain
+   against the cost advantage; this targets both the AML pattern task and the learning-cost claim.
+3. Use LanceDB's RaBitQ index (or implement Extended RaBitQ) for the first stage instead of the brute-force sign scan, and add
+   mean-centring now (a small, free gain).
+4. Add rank fusion (RRF and a cross-encoder or dense re-rank) to the entity-resolution pipeline and compare against our random-
+   projection hybrid on Abt-Buy and WDC.
+5. Strengthen the explanation evidence with a normalised-AOPC style test against several baselines.
+6. Multi-hop: PathHD-style non-commutative (GHRR) path binding is the only literature-backed route; it needs a dataset we can
+   actually download and a benchmark with trustworthy labels.

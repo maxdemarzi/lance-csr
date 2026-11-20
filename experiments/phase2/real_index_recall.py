@@ -38,7 +38,17 @@ def main():
         ph = (Z[i : i + chunk] @ theta) * SIGMA
         F[i : i + chunk, :D] = np.cos(ph)
         F[i : i + chunk, D:] = np.sin(ph)
-    S = np.where(F >= 0, 1.0, -1.0).astype(np.float32)  # sign codes as +-1 floats; dot = (bits - 2*Hamming), no int8 overflow
+    VARIANT = sys.argv[2] if len(sys.argv) > 2 else "raw"  # raw | centered | rotated
+    if VARIANT == "raw":
+        S = np.where(F >= 0, 1.0, -1.0).astype(np.float32)  # sign codes as +-1 floats; dot = (bits - 2*Hamming), no int8 overflow
+    else:
+        mu = F.mean(axis=0, keepdims=True)
+        G = F - mu
+        if VARIANT == "rotated":
+            Rm, _ = np.linalg.qr(np.random.default_rng(1).standard_normal((2 * D, 2 * D)))
+            G = (G @ Rm.astype(np.float32)).astype(np.float32)
+        S = np.where(G >= 0, 1.0, -1.0).astype(np.float32)
+        del G
     print(f"{n:,} accounts encoded, D={D} complex ({2*D} real); {time.perf_counter()-t0:.0f}s", flush=True)
 
     qs = rng.choice(n, size=Q, replace=False)
@@ -65,6 +75,7 @@ def main():
             ov = len(set(cand[np.argsort(-c)[:10]].tolist()) & set(top10.tolist())) / 10
             res[k][0].append(ok1)
             res[k][1].append(ov)
+    print(f"variant: {VARIANT}")
     print(f"queries {Q}; exact top-1 is a near duplicate (cos >= 0.99) for {near_dup} of them")
     print(f"{'K':>6} {'top-1 recall':>13} {'overlap@10':>11}")
     for k, (a, b) in res.items():
