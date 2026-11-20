@@ -541,3 +541,44 @@ scale; a user-facing example wiring `HvIndex` to a lance-csr graph table.
   enough that noise of 0.1 sometimes makes another record the nearest one; it is a property of this synthetic
   setup, identical for exact and two-stage search, not index loss. Caveats: random independent features, 4 dims,
   synthetic noise, single thread, one record size; recall on real, clustered data is untested.
+
+## Literature review round 2 (2026-11-19) and what it changed
+
+Sources read (search snippets and abstract/summary pages only, not full papers; figures are the authors' claims):
+- Kernel view of HDC encoders: Generalized HRR (Yeung, Zou, Imani, arXiv 2405.09689) and a 2026 Frontiers/PMC paper
+  (PMC12929535) state that FPE with random phasors is equivalent to random Fourier features, with the kernel width as
+  the key knob (small width for decoding/retrieval/factorisation, intermediate, about 0.5 in their experiments, for
+  classification, sweep it rather than fix it). This independently supports our finding that sigma 0.5 was best.
+- NysHD (Zhao et al., AAAI 2025, "Bridging the gap between HDC and kernel methods via the Nystrom method"): build the
+  mapping from any PSD similarity with Nystrom landmarks (data-adaptive) instead of random features; claims about 11%
+  and 17% higher accuracy on graph and string datasets over existing HDC encoders. An FPGA paper (arXiv 2512.08089)
+  notes landmark redundancy from uniform sampling.
+- VS-Graph (Poursiami et al., arXiv 2512.03394, NICE 2026): spike-diffusion node ranks + associative message passing
+  in hypervector space, robust at reduced dimension, beats GraphHD, competitive with GNNs on small TU datasets.
+- HDGL (Dalvi and Honavar, WSDM 2025, arXiv 2402.17073): HDC for node classification and link prediction, claimed
+  competitive with GNNs at lower cost.
+- PSP-HDC (arXiv 2605.07999): graph-structured binding where interactions exist only along graph edges, trainable
+  scalar embeddings over a fixed random basis, class-prototype explanations at parameter and group level; tested on a
+  58-sample materials dataset (0.910 accuracy vs SVM 0.885), so evidence is small-sample.
+- SupHDC (arXiv 2609.32320, v1 preprint): superpose several keyed queries, encode once, recover with slot classifiers;
+  claims 1.39x analytical and up to 2.01x measured speedup (Raspberry Pi 5) with 0 to 2.7 point accuracy loss.
+- Gaps I found: no HDC paper on entity resolution / record linkage (privacy-preserving linkage uses Bloom filters and
+  LSH); no 2025-2026 result showing HDC matching gradient boosting on tabular data; Hamming/sign-code first stages
+  correspond to SimHash-style LSH, a well studied area.
+
+Experiments run because of this review:
+- VS-Graph-style encoding on AMLworld pattern types (`experiments/phase2/aml_patterns_vs.py`, my implementation from the
+  paper's description, not the authors' code; D=4096; 20 splits, macro-F1, chance 0.125; the paper's undirected form
+  vs a DIRECTED variant that diffuses and passes messages along out- and in-edges and concatenates). k per class
+  1 / 2 / 5 / 10 / 80%:
+    undirected            0.136 / 0.164 / 0.188 / 0.194 / 0.194  (fails: fan-in vs fan-out look identical)
+    directed (K=2, L=2)   0.569 / 0.602 / 0.633 / 0.629 / 0.582
+    directed K=1, L=1     0.605 / 0.613 / 0.615 / 0.618 / 0.596
+    directed K=3, L=3     0.576 / 0.601 / 0.651 / 0.663 / 0.652
+  versus the earlier results at the same k: degree-based HDC (deg1) 0.391 / 0.523 / 0.634 / 0.666 / 0.705; logistic
+  regression on handcrafted stats 0.423 / 0.545 / 0.634 / 0.724 / 0.784; WL-SVM 0.466 / 0.603 / 0.725 / 0.763 / 0.797.
+  Reading: directed VS-Graph is the best method at 1 example per class (0.605 vs 0.466 WL-SVM, 0.391 deg1) and ties at
+  2 (0.613 vs 0.603), then falls behind WL-SVM from 5 per class and plateaus below deg1/WL at full data. So the
+  few-shot advantage claimed for HDC reproduces here, but only at 1 to 2 examples per class. Direction is essential on
+  this task; the paper's undirected formulation is near chance. Caveats: patterns are small and synthetic; my
+  reading of the method may differ from the authors' code; alpha and the rank-tie handling are my choices.

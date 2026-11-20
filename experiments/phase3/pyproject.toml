@@ -1,0 +1,8 @@
+[project]
+name = "phase3"
+version = "0.0.0"
+requires-python = ">=3.13"
+dependencies = ["numpy", "scikit-learn", "scipy", "polars", "fastembed"]
+
+[tool.uv]
+package = false
