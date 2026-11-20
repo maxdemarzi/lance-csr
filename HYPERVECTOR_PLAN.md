@@ -1011,3 +1011,15 @@ Literature round 3b (search snippets only; most sources are vendor blogs or pres
 - LanceDB indexing facts: IVF_RQ is RaBitQ at 1 bit per dimension and needs dimension divisible by 8; its docs prefer IVF_PQ for
   dimension <= 256; Hamming search runs on packed fixed-size binary vectors through IVF_FLAT (dimension a multiple of 8); a July 2026
   post reports 5-bit IVF_RQ at 96.2% recall@10 without refinement (vendor figure). Our `binary` column already has the packed format.
+
+8. Rust end-to-end numeric pipeline (`crates/lance-csr-hv/examples/fpe_pipeline.rs`; release build; clippy `-D warnings` clean).
+   Synthetic data: 20,000 records of 6 log-normal features (scales exp(3+j), log-sd 1.2: heavy right tails); scalers fitted on the first
+   10,000 records only; joint-kernel FPE (sigma 0.5, 512 complex dims); centred ComplexIndex (centre fitted on the same first half);
+   200 queries per setting = a stored record with multiplicative log-normal noise on every feature. Recall@1 of the source record,
+   exact scan and two-stage K=50 (identical in every row):
+     z-score:  noise 0.02: 1.00;  0.05: 0.99;  0.10: 0.77
+     quantile: noise 0.02: 1.00;  0.05: 1.00;  0.10: 0.99
+   Reading: on skewed features the rank scaler keeps the kernel discriminative at noise levels where a z-score loses a quarter of the
+   records (0.77 vs 0.99), and the two-stage search loses nothing to the exact scan here. Synthetic, independent features and one
+   kernel width: it shows the integrated pipeline works and what the scaler does, not accuracy on real data (the real-data evidence is
+   Elliptic and AMLworld above). This closes the "quantile scaler not wired into a Rust end-to-end example" item.
