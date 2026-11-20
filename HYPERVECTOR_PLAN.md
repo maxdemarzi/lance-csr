@@ -1181,3 +1181,29 @@ identical factorisation is clearly better (0.64 / 0.85) and perfect on seen type
 factorised one on seen types. So the compositional benefit comes from the factorisation, not from hypervectors; this is NOT evidence for hypervectors here.
 Caveats: template (vanilla) questions only, no paraphrase, no LLM-generated candidate paths as in the PathHD paper (candidates are the schema's types),
 the position of a step is not marked in the text so a bag-of-n-grams memory is a weak position detector, 3 draws, one encoder setting (D=4096).
+
+## Open-item work, continued (2026-11-20)
+
+Item 9 CLOSED by decision: the user confirmed internal use only is sufficient; nothing built on Elliptic, WDC, the cleaned TU mirror or the Kaggle AMLworld
+page will be published. The attribution duty for Leipzig (CC BY 4.0), AMLworld (CDLA-Sharing-1.0), MetaQA (CC BY 3.0) and OGB (ODC-BY) applies only if
+anything is ever published.
+
+Item 2 (official TUDataset files, supplied by the user as zips from the TU Dortmund collection, unzipped under experiments/phase1/data/tu_official,
+git-ignored; structure only, no node labels; 10-fold stratified CV x 3 repeats; `TU_OFFICIAL=1 graphhd_tu.py`, all classes kept):
+  dataset      graphs  majority | GraphHD D=4096 | GraphHD D=10000 | 1-WL + linear SVM
+  MUTAG         188     0.665   |  0.862          |  0.872          |  0.865
+  PROTEINS     1113     0.596   |  0.727          |  0.727          |  0.727
+  NCI1         4110     0.500   |  0.630          |  0.632          |  0.758
+  IMDB-BINARY  1000     0.500   |  0.663          |  0.668          |  0.720
+  ENZYMES (6 classes) 600  0.167 |  0.241          |  0.241          |  0.391
+So on the standard sets GraphHD ties 1-WL on MUTAG and PROTEINS and trails it by 5 to 15 points on NCI1, IMDB-BINARY and ENZYMES, a larger gap than on the
+cleaned mirror. GNN baselines were not rerun on these files. These replace the "cleaned mirror, not comparable" caveat for the GraphHD vs 1-WL comparison only.
+
+Item 4 (real bank-style AML data): Kaggle CLI search (queries: anti money laundering, money laundering transactions, bank transaction fraud labeled,
+suspicious activity report). Every bank-style labelled AML set that came up is synthetic (IBM AMLworld, SAML-D, IBM AMLSim example, IBM credit-card
+transactions, several 2025-26 uploads that describe themselves as synthetic). The real labelled ones are blockchain: Elliptic (already used) and Elliptic2
+(about 25 GB, real Bitcoin subgraphs with labels; not downloaded). One dataset, haroldg/time-series-of-transactions-money-laundering (0.9 GB), has no
+licence or description in its metadata, so its provenance is unverified and I did not download it. Item 4 therefore stays open: no real bank AML data found.
+
+Complex index edits and persistence: `ComplexIndex` now has `update`, `remove` (tombstone, skipped by search), `live_len`, `compact` (keeps the centre),
+persisted tombstones and `append_new_complex`, same semantics and limits as the dense index. 46 tests with the lance feature, 40 default, clippy clean.

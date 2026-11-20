@@ -12,7 +12,11 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent.parent / "phase0b"))
 import graphhd_check as gc  # noqa: E402
 
-ROOT = Path(__file__).parent / "data" / "tu"
+import os
+
+# TU_OFFICIAL=1 reads the official TUDataset files (data/tu_official, unzipped from chrsmrrs.github.io) and keeps ALL classes
+OFFICIAL = os.environ.get("TU_OFFICIAL") == "1"
+ROOT = Path(__file__).parent / "data" / ("tu_official" if OFFICIAL else "tu")
 
 
 def load_tu(name):
@@ -20,7 +24,7 @@ def load_tu(name):
     edges = np.loadtxt(base + "_A.txt", delimiter=",", dtype=np.int64) - 1
     ind = np.loadtxt(base + "_graph_indicator.txt", dtype=np.int64) - 1
     y_raw = np.loadtxt(base + "_graph_labels.txt", dtype=np.int64)
-    y = (y_raw == y_raw.max()).astype(int)
+    y = np.unique(y_raw, return_inverse=True)[1].astype(int) if OFFICIAL else (y_raw == y_raw.max()).astype(int)
     n_graphs = len(y)
     first = np.zeros(n_graphs + 1, dtype=np.int64)
     np.add.at(first, ind + 1, 1)

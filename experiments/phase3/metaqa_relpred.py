@@ -22,6 +22,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 
 import metaqa_eval as mq
+SEED = int(__import__("os").environ.get("SEED", "0"))  # repeat runs: SEED=0..4
 
 DIM = 4096
 
@@ -105,7 +106,7 @@ def main():
     from fastembed import TextEmbedding
 
     emb = TextEmbedding(model_name="BAAI/bge-small-en-v1.5")
-    rng = np.random.default_rng(0)
+    rng = np.random.default_rng(SEED)
     for hop in (1, 2, 3):
         trq, trt = read(hop, "train", "vanilla")
         teq, tet = read(hop, "test", "vanilla")
@@ -122,7 +123,7 @@ def main():
         # models
         tf = TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True).fit(Xtr)
         lr = LogisticRegression(max_iter=1000, C=10).fit(tf.transform(Xtr), ytr)
-        hd = HdcText(DIM)
+        hd = HdcText(DIM, SEED)
         hd.fit_idf(Xtr)
         Htr = hd.encode(Xtr)
         W0 = proto_fit(Htr, ytr, classes)

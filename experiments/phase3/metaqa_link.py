@@ -20,6 +20,7 @@ from scipy import sparse
 from sklearn.feature_extraction.text import TfidfVectorizer
 
 import metaqa_eval as mq
+SEED = int(__import__("os").environ.get("SEED", "0"))  # repeat runs: SEED=0..4
 
 DIM = 4096
 LETTERS = np.array(list("abcdefghijklmnopqrstuvwxyz"))
@@ -122,12 +123,12 @@ def main():
     print(f"{len(names):,} entity names; linkers built in {time.perf_counter()-t0:.0f}s", flush=True)
 
     nq = int(sys.argv[1]) if len(sys.argv) > 1 else 300
-    rng = np.random.default_rng(0)
+    rng = np.random.default_rng(SEED)
     for hop in (1, 2, 3):
-        qs = mq.load_questions(hop, nq, seed=hop)
+        qs = mq.load_questions(hop, nq, seed=hop + 100 * SEED)
         # first entity type of each question comes from the qtype file (re-read here to keep the topic type)
         qt_all = [l.split()[0] for l in open(mq.ROOT / f"{hop}-hop" / "qa_test_qtype.txt", encoding="utf-8")]
-        rng_idx = np.random.default_rng(hop).choice(len(qt_all), size=min(nq, len(qt_all)), replace=False)
+        rng_idx = np.random.default_rng(hop + 100 * SEED).choice(len(qt_all), size=min(nq, len(qt_all)), replace=False)
         first_type = [qt_all[i].split("_to_")[0] for i in rng_idx]
         print(f"\n{hop}-hop ({len(qs)} questions): link accuracy / answer F1 / answer exact-match", flush=True)
         for p in (0.0, 0.05, 0.1, 0.2):

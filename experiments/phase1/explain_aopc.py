@@ -16,13 +16,13 @@ import re
 import sys
 
 import numpy as np
+SEED = int(__import__("os").environ.get("SEED", "0"))  # repeat runs: SEED=0..4
 
 import er_eval as ev
 import er_hybrid as hy
 
 TOKEN = re.compile(r"\w+")
 K = 5
-SEED = 0
 DIM = 4096
 
 
@@ -50,7 +50,7 @@ def main(name="Abt-Buy", n_pairs=150):
 
     # pairs where both models rank the true match first (so there is a score to destroy)
     dense_all = embed(ltext) @ right_emb.T
-    rng = np.random.default_rng(0)
+    rng = np.random.default_rng(SEED)
     cand = list(truth.keys())
     rng.shuffle(cand)
     used = []
@@ -81,7 +81,7 @@ def main(name="Abt-Buy", n_pairs=150):
         attr["dense_occl"] = {t: base_d - float(ev_[k] @ right_emb[j]) for k, t in enumerate(tokens)}
         shared = {t for _, t in rfacts[j]}
         attr["idf_overlap"] = {t: (max(w[(r, t)] for r, tt in facts if tt == t) if t in shared else 0.0) for t in tokens}
-        rng_i = np.random.default_rng(i)
+        rng_i = np.random.default_rng(i + 1000 * SEED)
         orders = {m: sorted(attr[m], key=attr[m].get, reverse=True) for m in ("hdc_exact", "dense_occl", "idf_overlap")}
         random_orders = [list(rng_i.permutation(tokens)) for _ in range(5)]
 

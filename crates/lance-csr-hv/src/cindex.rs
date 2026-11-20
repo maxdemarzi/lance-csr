@@ -17,6 +17,8 @@ pub struct ComplexIndex {
     /// a sample of records (the mean, in the earlier experiment) was worth about +0.03 overlap@10 on 2 million real vectors
     /// (see `HYPERVECTOR_PLAN.md`); `fit_center` now uses the median, which balances the bits.
     center: Option<Vec<f32>>,
+    /// Tombstones for removed records (ids stay stable until `compact`).
+    deleted: Vec<bool>,
 }
 
 /// A ranked hit.
@@ -67,6 +69,7 @@ impl ComplexIndex {
             recs: Vec::new(),
             bins: Vec::new(),
             center: None,
+            deleted: Vec::new(),
         }
     }
 
@@ -95,7 +98,53 @@ impl ComplexIndex {
         assert_eq!(rec.dim(), self.dim);
         self.bins.push(sign_code(&rec, self.center.as_deref()));
         self.recs.push(rec);
+        self.deleted.push(false);
         self.recs.len() - 1
+    }
+
+    /// Replace record `id` (its sign code is recomputed with the index's centre). Clears a tombstone.
+    pub fn update(&mut self, id: usize, rec: CVec) {
+        assert_eq!(rec.dim(), self.dim);
+        self.bins[id] = sign_code(&rec, self.center.as_deref());
+        self.recs[id] = rec;
+        self.deleted[id] = false;
+    }
+
+    /// Tombstone record `id`: it is skipped by `search`; ids stay stable until `compact`.
+    pub fn remove(&mut self, id: usize) {
+        self.deleted[id] = true;
+    }
+
+    pub fn is_deleted(&self, id: usize) -> bool {
+        self.deleted[id]
+    }
+
+    pub fn has_deleted(&self) -> bool {
+        self.deleted.iter().any(|&d| d)
+    }
+
+    /// Number of live (not removed) records.
+    pub fn live_len(&self) -> usize {
+        self.deleted.iter().filter(|&&d| !d).count()
+    }
+
+    /// Tombstone flags, one per stored record.
+    pub fn deleted_flags(&self) -> &[bool] {
+        &self.deleted
+    }
+
+    /// A new index without the tombstoned records (ids renumbered densely; the centre is kept).
+    pub fn compact(&self) -> ComplexIndex {
+        let mut out = match &self.center {
+            Some(c) => ComplexIndex::new_centered(self.dim, c.clone()),
+            None => ComplexIndex::new(self.dim),
+        };
+        for (i, r) in self.recs.iter().enumerate() {
+            if !self.deleted[i] {
+                out.add(r.clone());
+            }
+        }
+        out
     }
 
     pub fn get(&self, id: usize) -> Option<&CVec> {
@@ -124,11 +173,13 @@ impl ComplexIndex {
         assert_eq!(recs.len(), bins.len());
         assert!(recs.iter().all(|r| r.dim() == dim));
         assert!(bins.iter().all(|b| b.dim == 2 * dim));
+        let deleted = vec![false; recs.len()];
         Self {
             dim,
             recs,
             bins,
             center: None,
+            deleted,
         }
     }
 
@@ -145,6 +196,13 @@ impl ComplexIndex {
         idx
     }
 
+    /// Restore tombstones on an index rebuilt with `from_parts` / `from_parts_centered`.
+    pub fn with_deleted(mut self, deleted: Vec<bool>) -> Self {
+        assert_eq!(deleted.len(), self.recs.len());
+        self.deleted = deleted;
+        self
+    }
+
     /// The centre subtracted before taking signs, if any (real parts then imaginary parts).
     pub fn center(&self) -> Option<&[f32]> {
         self.center.as_deref()
@@ -159,6 +217,7 @@ impl ComplexIndex {
             .bins
             .iter()
             .enumerate()
+            .filter(|(i, _)| !self.deleted[*i])
             .map(|(i, b)| (q.hamming(b), i))
             .collect();
         let c = candidates.min(ham.len());

@@ -172,6 +172,7 @@ fn complex_schema(dim: usize) -> Arc<Schema> {
             DataType::FixedSizeBinary((2 * dim / 8) as i32),
             false,
         ),
+        Field::new("deleted", DataType::Boolean, false),
     ]))
 }
 
@@ -187,6 +188,22 @@ fn f32_list(values: Vec<f32>, dim: usize) -> Result<FixedSizeListArray, arrow_sc
 /// Write a [`ComplexIndex`] to `uri` (a new dataset; an existing one is overwritten): `id`, `re` and `im`
 /// (FixedSizeList<Float32, dim>) and the sign code `binary` (FixedSizeBinary(2 * dim / 8)).
 pub async fn save_complex(index: &ComplexIndex, uri: &str) -> Res<()> {
+    write_range_complex(index, uri, 0, WriteMode::Overwrite).await
+}
+
+/// Append the records added since `already_saved` rows were written. New rows carry their own tombstone flags; tombstones and
+/// updates of rows already saved are NOT written by this call (use `save_complex`).
+pub async fn append_new_complex(index: &ComplexIndex, uri: &str, already_saved: usize) -> Res<()> {
+    if already_saved > index.len() {
+        return Err("already_saved exceeds the index length".into());
+    }
+    if already_saved == index.len() {
+        return Ok(());
+    }
+    write_range_complex(index, uri, already_saved, WriteMode::Append).await
+}
+
+async fn write_range_complex(index: &ComplexIndex, uri: &str, from: usize, mode: WriteMode) -> Res<()> {
     let dim = index.dim();
     let mut schema = complex_schema(dim);
     if let Some(c) = index.center() {
@@ -198,7 +215,7 @@ pub async fn save_complex(index: &ComplexIndex, uri: &str) -> Res<()> {
     }
     let mut batches = Vec::new();
     let chunk = 8192usize;
-    let mut start = 0usize;
+    let mut start = from;
     while start < index.len() {
         let end = (start + chunk).min(index.len());
         let recs = &index.records()[start..end];
@@ -217,6 +234,7 @@ pub async fn save_complex(index: &ComplexIndex, uri: &str) -> Res<()> {
                 Arc::new(FixedSizeBinaryArray::try_from_iter(
                     bytes.iter().map(|v| v.as_slice()),
                 )?),
+                Arc::new(arrow_array::BooleanArray::from(index.deleted_flags()[start..end].to_vec())),
             ],
         )?));
         start = end;
@@ -225,7 +243,7 @@ pub async fn save_complex(index: &ComplexIndex, uri: &str) -> Res<()> {
         RecordBatchIterator::new(batches.into_iter(), schema),
         uri,
         Some(WriteParams {
-            mode: WriteMode::Overwrite,
+            mode,
             ..Default::default()
         }),
     )
@@ -237,13 +255,14 @@ pub async fn save_complex(index: &ComplexIndex, uri: &str) -> Res<()> {
 pub async fn load_complex(uri: &str) -> Res<ComplexIndex> {
     let ds = Dataset::open(uri).await?;
     let batches: Vec<RecordBatch> = ds.scan().try_into_stream().await?.try_collect().await?;
-    let mut rows: Vec<(u64, CVec, Binary)> = Vec::new();
+    let mut rows: Vec<(u64, CVec, Binary, bool)> = Vec::new();
     let mut dim = 0usize;
     for b in &batches {
         let ids = b.column(0).as_primitive::<arrow_array::types::UInt64Type>();
         let re = b.column(1).as_fixed_size_list();
         let im = b.column(2).as_fixed_size_list();
         let bins = b.column(3).as_fixed_size_binary();
+        let dels = b.column_by_name("deleted").map(|c| c.as_boolean().clone());
         dim = re.value_length() as usize;
         for i in 0..b.num_rows() {
             rows.push((
@@ -256,6 +275,7 @@ pub async fn load_complex(uri: &str) -> Res<ComplexIndex> {
                     words: bytes_to_words(bins.value(i)),
                     dim: 2 * dim,
                 },
+                dels.as_ref().map(|d| d.value(i)).unwrap_or(false),
             ));
         }
     }
@@ -263,10 +283,11 @@ pub async fn load_complex(uri: &str) -> Res<ComplexIndex> {
     if rows.is_empty() {
         return Err("dataset has no rows".into());
     }
-    let (mut recs, mut binaries) = (Vec::new(), Vec::new());
-    for (_, r, bin) in rows {
+    let (mut recs, mut binaries, mut deleted) = (Vec::new(), Vec::new(), Vec::new());
+    for (_, r, bin, d) in rows {
         recs.push(r);
         binaries.push(bin);
+        deleted.push(d);
     }
     match ds.schema().metadata.get(CENTER_KEY) {
         Some(hex) => {
@@ -281,11 +302,9 @@ pub async fn load_complex(uri: &str) -> Res<ComplexIndex> {
             if center.len() != 2 * dim {
                 return Err("stored centre has the wrong length".into());
             }
-            Ok(ComplexIndex::from_parts_centered(
-                dim, recs, binaries, center,
-            ))
+            Ok(ComplexIndex::from_parts_centered(dim, recs, binaries, center).with_deleted(deleted))
         }
-        None => Ok(ComplexIndex::from_parts(dim, recs, binaries)),
+        None => Ok(ComplexIndex::from_parts(dim, recs, binaries).with_deleted(deleted)),
     }
 }
 
@@ -332,6 +351,47 @@ mod tests {
         assert!(!load_complex(uri2).await.unwrap().has_center());
     }
 
+
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn complex_edits_persist_and_append() {
+        use crate::fit_center;
+        let dim = 128;
+        let fpe = Fpe::new(dim, 5, 0.8);
+        let rec = |i: usize| {
+            let x = (i as f32) * 0.05 - 3.0;
+            fpe.joint([("a", x), ("b", (x * 1.7).sin())])
+        };
+        let all: Vec<_> = (0..60).map(rec).collect();
+        let mut idx = ComplexIndex::new_centered(dim, fit_center(&all));
+        for r in &all[..40] {
+            idx.add(r.clone());
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let uri = dir.path().join("e.lance");
+        let uri = uri.to_str().unwrap();
+        save_complex(&idx, uri).await.unwrap();
+        for r in &all[40..] {
+            idx.add(r.clone());
+        }
+        idx.remove(7);
+        idx.remove(50);
+        idx.update(10, rec(59));
+        append_new_complex(&idx, uri, 40).await.unwrap();
+        let partial = load_complex(uri).await.unwrap();
+        assert_eq!(partial.len(), 60);
+        assert!(partial.has_center());
+        assert!(partial.is_deleted(50) && !partial.is_deleted(7));
+        save_complex(&idx, uri).await.unwrap();
+        let back = load_complex(uri).await.unwrap();
+        assert_eq!(back.live_len(), 58);
+        assert!(back.is_deleted(7) && back.is_deleted(50));
+        assert_eq!(back.records(), idx.records());
+        let q = rec(59);
+        assert_eq!(idx.search(&q, 60, 5), back.search(&q, 60, 5));
+        assert!(back.search(&rec(50), 60, 60).iter().all(|h| h.id != 50));
+        assert_eq!(back.compact().len(), 58);
+    }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn tombstones_and_appended_rows_persist() {
