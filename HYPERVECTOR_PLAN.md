@@ -1093,3 +1093,42 @@ Literature round 3b (search snippets only; most sources are vendor blogs or pres
     boosting's AP and 77% of its recall@1% (it was 84% of the UNTUNED 0.352). So the gap to a tuned tree model grows with scale here (85% at
     HI-Small, 76% at HI-Medium), partly because the encoder ran at only D=256 complex per component on HI-Medium and was tuned only over
     sigma; a larger D or a nonlinear head might close some of it (D=1,024 gained about 0.01 AP on HI-Small). One seed, a 2-point grid, synthetic data.
+
+## FINAL STATUS (end of the 2026-11-19 working session)
+
+Executive summary. Against the upstream-style baseline (MAP bipolar vectors, random codes, cosine) the branch is clearly better on every task
+tested, and it has new capabilities (exact attribution, two-stage search, incremental edits, persistence, bindings). It is NOT better than a
+small dense model on matching, nor than tuned boosting on tabular detection; the closest results are rank quality on Elliptic (tie with tuned
+boosting and with GraphSAGE) and few-shot graph classification at 1 to 2 examples per class. Details and caveats are in the entries above.
+
+Measured gains over the upstream-style encoding: IDF weighting (Abt-Buy recall@1 0.596 to 0.684); joint-kernel FPE with a rank transform
+(AML account AP 0.062 to 0.246, Elliptic AP 0.559 to 0.803); degree / directed VS-Graph structure encodings (pattern types 0.334 to 0.605 at one
+example per class); two-stage binary + exact search (about 35x and 41x faster in synthetic tests; first-stage quality reproduced by LanceDB's
+Hamming index); prior-shift threshold correction (Elliptic F1 0.674 to 0.742); typo-robust entity linking for multi-hop (2-hop answer F1 0.11 to
+0.66 to 0.75 at a 20% character error rate).
+
+Where it falls short, measured: dense model ahead on Abt-Buy and WDC by 3 to 10 points; tuned boosting ahead on AML accounts (the encoder reaches 85%
+of its AP on HI-Small and 76% on HI-Medium at D=256); thresholded F1 on Elliptic 0.742 to 0.744 vs 0.781 (GraphSAGE) and 0.788 (boosting) after the
+prior-shift fix; GCN baseline is below all of them (AP 0.704); a pure hypervector multi-hop memory degrades with depth (3-hop F1 0.59 even at
+D=16,384) and exact traversal beats it; the hypervector attribution is no more faithful than a lexical IDF baseline in a deletion-curve test;
+rank fusion and an off-the-shelf cross-encoder did not beat dense (Abt-Buy).
+
+Items from the original plan that are CLOSED: Phase 0 reproductions; encoder sanity check on five TU sets (cleaned mirror); entity resolution
+(Abt-Buy, DBLP-ACM, WDC); AMLworld pattern types and accounts (HI-Small and HI-Medium); Elliptic with fair tuning, calibration and GNN baselines;
+GNN baselines on graph classification; incremental updates; Python bindings for every index type, the scaler, FPE and updates; persistence of both
+index types including a centred complex index; scale tests; LanceDB Hamming index test; MetaQA multi-hop (oracle path, predicted path, typo-robust
+linking); retrained class memories; rank fusion; deletion-curve explanation test; four literature rounds.
+
+Items still OPEN or only partly closed (none is hidden elsewhere in this file):
+1. PathHD-style non-commutative (GHRR) path scoring against candidate relation paths; our multi-hop pipeline uses a text classifier plus exact traversal.
+2. Standard (non-cleaned) TUDataset splits (official host unreachable here); published-number comparisons remain impossible.
+3. GNN baselines on the AMLworld tasks, and GIN on Elliptic; GNN seeds beyond 3 or hyperparameter tuning.
+4. Real (non-synthetic) transaction data beyond Elliptic's Bitcoin graph; every AMLworld result is synthetic.
+5. A tuned nonlinear head or larger D for the FPE encoder at HI-Medium scale; the encoder was tuned only over sigma and C.
+6. Other threshold methods (beta calibration, a few-labelled-example threshold); EM worked on one dataset and the literature warns it can fail.
+7. Integrating LanceDB's Hamming or RaBitQ index into the Rust crate (tested externally only); persisted incremental edits (edits are in memory).
+8. Multi-seed repeats for several results (entity linking, the explanation test, MetaQA relation prediction), human-judged explanations, a greedy
+   oracle deletion order, and normalised AOPC.
+9. Licence verification for Elliptic, WDC, the cleaned TU mirror and the Kaggle AMLworld page (results from them stay internal), and attribution if
+   anything built on Leipzig (CC BY 4.0), IBM AMLworld (CDLA-Sharing-1.0) or MetaQA (CC BY 3.0) is ever published.
+10. Evidence of buyer demand: the explainability need is described by vendors, not measured, and no HDC commercial deployment was found.
