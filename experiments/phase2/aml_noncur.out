@@ -1,0 +1,10 @@
+  seed 0 base      30 inputs: boosting 0.279 (60s)
+  seed 0 +S-ncur   60 inputs: boosting 0.377 (245s)
+  seed 1 base      30 inputs: boosting 0.285 (421s)
+  seed 1 +S-ncur   60 inputs: boosting 0.377 (597s)
+  seed 2 base      30 inputs: boosting 0.299 (738s)
+  seed 2 +S-ncur   60 inputs: boosting 0.373 (837s)
+
+mean test AP over 3 splits (base reference 0.28-0.29)
+  base     0.288 (sd 0.009)
+  +S-ncur  0.376 (sd 0.002)

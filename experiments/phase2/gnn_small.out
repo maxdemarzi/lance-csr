@@ -1,0 +1,9 @@
+C:\Users\maxde\lance-csr\experiments\phase2\aml_gnn.py:32: UserWarning: Sparse invariant checks are implicitly disabled. Memory errors (e.g. SEGFAULT) will occur when operating on a sparse tensor which violates the invariants, but checks incur performance overhead. To silence this warning, explicitly opt in or out. See `torch.sparse.check_sparse_tensor_invariants.__doc__` for guidance.  (Triggered internally at C:\actions-runner\_work\pytorch\pytorch\aten\src\ATen\Context.cpp:923.)
+  return torch.sparse_coo_tensor(np.vstack([M.row, M.col]), M.data.astype(np.float32), M.shape).coalesce()
+515,088 accounts, 647,939 edges
+  seed 0 sage-und: val AP 0.075 test AP 0.077 recall@1% 0.095 (363s)
+  seed 0 sage-dir: val AP 0.104 test AP 0.116 recall@1% 0.149 (760s)
+  seed 1 sage-und: val AP 0.081 test AP 0.076 recall@1% 0.106 (1108s)
+  seed 1 sage-dir: val AP 0.122 test AP 0.115 recall@1% 0.153 (1504s)
+GNN sage-und: test AP 0.077 (sd 0.000)  recall@1% 0.101  (2 seed(s))
+GNN sage-dir: test AP 0.116 (sd 0.001)  recall@1% 0.151  (2 seed(s))

@@ -1,0 +1,9 @@
+515,088 accounts; Nystrom M=1024 sigma=0.5 gamma=0.125
+seed 0 done (63s): nystrom_uniform AP=0.121, nystrom_kmeans AP=0.127
+seed 1 done (130s): nystrom_uniform AP=0.127, nystrom_kmeans AP=0.131
+seed 2 done (209s): nystrom_uniform AP=0.118, nystrom_kmeans AP=0.125
+
+M=1024 landmarks, sigma=0.5; prevalence 1.23% (mean over 3 seeds)
+method                  AP  recall@top1%
+nystrom_uniform      0.122         0.155   (AP sd 0.004)
+nystrom_kmeans       0.128         0.157   (AP sd 0.002)

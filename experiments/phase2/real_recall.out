@@ -1,0 +1,7 @@
+2,077,023 accounts encoded, D=256 complex (512 real); 30s
+queries 100; exact top-1 is a near duplicate (cos >= 0.99) for 84 of them
+     K  top-1 recall  overlap@10
+    10          1.00        0.46
+    50          1.00        0.74
+   200          1.00        0.81
+  1000          1.00        0.86

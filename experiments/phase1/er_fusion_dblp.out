@@ -1,0 +1,11 @@
+
+== DBLP-ACM: 2616 left, 2294 right, 2224 matched
+method                                 R@1     MRR
+dense                               0.9825  0.9902
+tfidf                               0.9843  0.9918
+hdc_idf                             0.9831  0.9910
+hybrid_proj (beta 2)                0.9850  0.9922
+rrf(hdc_idf, dense)                 0.9850  0.9917
+rrf(tfidf, dense)                   0.9847  0.9916
+rrf(hdc_idf, tfidf, dense)          0.9846  0.9917
+rerank(K=10) of hybrid_proj         0.9856  0.9921

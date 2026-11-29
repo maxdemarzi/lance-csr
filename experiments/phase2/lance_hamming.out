@@ -1,0 +1,16 @@
+2,077,023 accounts encoded (352s); code = 64 bytes
+C:\Users\maxde\lance-csr\experiments\phase2\lance_hamming_index.py:56: DeprecationWarning: The create_index() API with metric/num_partitions parameters is deprecated and will be removed in a future version. Please migrate to the new unified API:
+  # Old (deprecated):
+  table.create_index('l2', vector_column_name='my_vector')
+  # New (recommended):
+  table.create_index('my_vector', config=IvfPq(distance_type='l2'))
+  tbl.create_index(metric="hamming", vector_column_name="code", index_type="IVF_FLAT", num_partitions=nparts)
+IVF_FLAT hamming index built with 1441 partitions in 146s
+
+candidate set K = 200, 100 queries, re-ranked by exact cosine
+method                top-1 recall  overlap@10  ms/query
+brute                         1.00        0.82     419.8
+lance nprobes=1               0.97        0.63      83.5
+lance nprobes=5               1.00        0.82      89.7
+lance nprobes=20              1.00        0.83     120.5
+lance nprobes=50              1.00        0.83     150.7

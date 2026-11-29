@@ -1,0 +1,8 @@
+n = 300000, complex dim = 256; encoded and indexed in 13.3s
+saved to Lance in 1.0s
+built the IVF_FLAT Hamming index (512 partitions) in 3.1s
+exact scan (all 300000 re-ranked): 262.9 ms/query
+in-memory Hamming scan, 200 candidates       recall@1 1.00  overlap@10 1.000  9.9 ms/query
+Lance IVF_FLAT Hamming nprobes=4, 200 cand.  recall@1 1.00  overlap@10 0.802  5.1 ms/query
+Lance IVF_FLAT Hamming nprobes=16, 200 cand. recall@1 1.00  overlap@10 0.972  6.6 ms/query
+Lance IVF_FLAT Hamming nprobes=64, 200 cand. recall@1 1.00  overlap@10 0.997  12.2 ms/query

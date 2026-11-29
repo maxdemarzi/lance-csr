@@ -1620,3 +1620,18 @@ Findings:
 Ablation (boosting, base + group): +graph 0.321, +time 0.359, +amount 0.290, +mix 0.395, all 0.416. Permutation importance (seed 0): out_ncur 0.091 (number of currencies sent), ego_boundary 0.035, in_ncur 0.029, core 0.029, ego_in 0.018.
 - Lift is real across 3 seeds (+0.13 boosting, +0.15 MLP) and graph-centrality-type features contribute about +0.03, time about +0.07, concentration/mix about +0.11.
 - CAVEAT (important): the largest single feature is the number of distinct currencies an account sends in. AMLworld is a synthetic generator whose laundering patterns involve currency conversion, so this is very likely a generator artefact and will not transfer to real bank data. Treat the AML lift as "the synthetic task is solvable with simple behavioural counts", not as evidence about real AML.
+
+### Second feature set on Elliptic++ (deduplicated; added to own+nb, 3 seeds; reference own+nb: MLP 0.593, boosting 0.628)
+| added | MLP | boosting |
+|---|---|---|
+| nlab (labels of past neighbours, guilt by association, LAG=3) | 0.642 | 0.641 |
+| chain (pass-through / peeling-chain shares) | 0.622 | 0.637 |
+| cent + chain | 0.632 | 0.634 |
+| txs (two-level model score, interleaved cross-fit) | 0.700 | 0.717 |
+- nlab helps the MLP (+0.05) and boosting only slightly (+0.013); only 0.3% / 0.1% of rows have a usable illicit out / in neighbour at lag 3, so the signal is rare. chain adds little (+0.01 boosting).
+- txs lifts the MLP a lot (0.593 -> 0.700) but boosting ends at 0.717, the same as own+tx (0.717). Cross-fitted transaction scores are optimistic (transaction held-out-fold AP 0.986 vs 0.807 on test steps); the forward-chaining version (txsfc) is the honest one and is still running.
+- Takeaway: no new feature family beats 'neighbour means + transaction-level aggregates' (boosting 0.72). Feature engineering has hit diminishing returns at about 0.72.
+
+### AML: is the structural lift just the currency-count feature? (boosting, 3 seeds)
+base 0.288 | base + all 32 S features 0.416 | base + S without the two currency-count features 0.376 (sd 0.002).
+The currency-count features explain only about 0.04 of the 0.13 lift; about 0.09 survives without them. This corrects my earlier remark that the lift was probably a generator artefact: a part (0.04) is attributable to a feature that likely reflects the generator's currency-conversion laundering pattern, but timing, concentration and graph features still give +0.09 on their own. Still synthetic data; no claim about real banks.

@@ -1,0 +1,10 @@
+515,088 accounts, 6,357 positive, input dim 400, encoder dim 1024
+seed 0: frozen_proto AP=0.035, frozen_lr AP=0.083, learned_encoder AP=0.095 (25s)
+seed 1: frozen_proto AP=0.039, frozen_lr AP=0.081, learned_encoder AP=0.090 (48s)
+seed 2: frozen_proto AP=0.035, frozen_lr AP=0.078, learned_encoder AP=0.084 (68s)
+
+encoder dim 1024; prevalence 1.23% (mean over 3 seeds)
+method                  AP  recall@top1%
+frozen_proto         0.036         0.049   (AP sd 0.002)
+frozen_lr            0.081         0.115   (AP sd 0.002)
+learned_encoder      0.090         0.125   (AP sd 0.004)

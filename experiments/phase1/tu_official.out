@@ -1,0 +1,25 @@
+
+== MUTAG: 188 graphs, avg nodes 17.9, majority 0.665
+  GraphHD D=4096   acc 0.862 (sd 0.004)
+  GraphHD D=10000  acc 0.872 (sd 0.008)
+  WL + linear SVM      acc 0.865 (sd 0.009)
+
+== PROTEINS: 1113 graphs, avg nodes 39.1, majority 0.596
+  GraphHD D=4096   acc 0.727 (sd 0.002)
+  GraphHD D=10000  acc 0.727 (sd 0.001)
+  WL + linear SVM      acc 0.727 (sd 0.001)
+
+== NCI1: 4110 graphs, avg nodes 29.9, majority 0.500
+  GraphHD D=4096   acc 0.630 (sd 0.002)
+  GraphHD D=10000  acc 0.632 (sd 0.002)
+  WL + linear SVM      acc 0.758 (sd 0.001)
+
+== IMDB-BINARY: 1000 graphs, avg nodes 19.8, majority 0.500
+  GraphHD D=4096   acc 0.663 (sd 0.008)
+  GraphHD D=10000  acc 0.668 (sd 0.002)
+  WL + linear SVM      acc 0.720 (sd 0.016)
+
+== ENZYMES: 600 graphs, avg nodes 32.6, majority 0.167
+  GraphHD D=4096   acc 0.241 (sd 0.006)
+  GraphHD D=10000  acc 0.241 (sd 0.014)
+  WL + linear SVM      acc 0.391 (sd 0.005)

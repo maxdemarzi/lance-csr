@@ -1,0 +1,15 @@
+
+Abt-Buy: 150 pairs where the dense model ranks the true match first; deleting the top-k query tokens, k = 1..5
+AOPC = mean score drop over k=1..5 (higher = the deleted tokens mattered more); 'x random' = AOPC divided by the random baseline's
+
+  scored by the hdc model (base score drops, mean over pairs):
+    hdc_exact    AOPC 0.1724  (10.8x random)   per k: 0.076 0.136 0.183 0.219 0.248
+    dense_occl   AOPC 0.1240  ( 7.8x random)   per k: 0.044 0.087 0.123 0.166 0.199
+    idf_overlap  AOPC 0.1632  (10.2x random)   per k: 0.070 0.125 0.174 0.210 0.239
+    random       AOPC 0.0160  ( 1.0x random)   per k: 0.004 0.009 0.016 0.022 0.029
+
+  scored by the dense model (base score drops, mean over pairs):
+    hdc_exact    AOPC 0.0951  ( 4.2x random)   per k: 0.037 0.068 0.098 0.124 0.148
+    dense_occl   AOPC 0.1263  ( 5.6x random)   per k: 0.059 0.098 0.130 0.160 0.184
+    idf_overlap  AOPC 0.0939  ( 4.2x random)   per k: 0.038 0.066 0.096 0.123 0.146
+    random       AOPC 0.0225  ( 1.0x random)   per k: 0.012 0.017 0.022 0.028 0.033

@@ -1,0 +1,15 @@
+5,078,345 transactions, 515,088 accounts, loaded in 2s
+positive accounts: 6,357 (1.23%)
+unique edges 647,939; histogram features 400
+seed 0: gbm_raw AP=0.208, gbm_hist AP=0.154, lr_hist AP=0.089, hdc_proto AP=0.036, hdc_lr AP=0.060
+seed 1: gbm_raw AP=0.210, gbm_hist AP=0.141, lr_hist AP=0.087, hdc_proto AP=0.042, hdc_lr AP=0.065
+seed 2: gbm_raw AP=0.211, gbm_hist AP=0.135, lr_hist AP=0.083, hdc_proto AP=0.036, hdc_lr AP=0.062
+
+DIM=2048, test positives ~1271; prevalence 1.23%  (mean over 3 seeds)
+method          AP  recall@top1%
+gbm_raw      0.210         0.191   (AP sd 0.001)
+gbm_hist     0.143         0.170   (AP sd 0.008)
+lr_hist      0.086         0.121   (AP sd 0.002)
+hdc_proto    0.038         0.055   (AP sd 0.003)
+hdc_lr       0.062         0.088   (AP sd 0.002)
+total 134s

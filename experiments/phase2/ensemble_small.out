@@ -1,0 +1,9 @@
+  seed 0: enc AP 0.275  gbm AP 0.284  rank_avg AP 0.295  stack AP 0.309  (488s)
+  seed 1: enc AP 0.266  gbm AP 0.285  rank_avg AP 0.284  stack AP 0.309  (652s)
+  seed 2: enc AP 0.281  gbm AP 0.302  rank_avg AP 0.308  stack AP 0.327  (798s)
+
+D=512, 3 seed(s), mean test (sd of AP across seeds)
+  enc       AP 0.274 (sd 0.006)  recall@1% 0.252
+  gbm       AP 0.291 (sd 0.008)  recall@1% 0.257
+  rank_avg  AP 0.295 (sd 0.010)  recall@1% 0.260
+  stack     AP 0.315 (sd 0.008)  recall@1% 0.277

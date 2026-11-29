@@ -1,0 +1,7 @@
+515,088 accounts, 6,357 positives, 30 inputs (5s)
+  ridge sigma 0.02: val AP 0.117, test AP 0.119 (sd 0.004) [0.12, 0.114, 0.123] (110s)
+  ridge sigma 0.05: val AP 0.126, test AP 0.131 (sd 0.004) [0.136, 0.128, 0.128] (208s)
+  ridge sigma 0.1: val AP 0.133, test AP 0.132 (sd 0.007) [0.142, 0.124, 0.13] (307s)
+  ridge sigma 0.2: val AP 0.131, test AP 0.132 (sd 0.005) [0.139, 0.127, 0.13] (393s)
+  ridge sigma 0.35: val AP 0.123, test AP 0.119 (sd 0.005) [0.125, 0.117, 0.114] (463s)
+total 463s

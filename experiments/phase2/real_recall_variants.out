@@ -1,0 +1,24 @@
+2,077,023 accounts encoded, D=256 complex (512 real); 45s
+variant: raw
+queries 100; exact top-1 is a near duplicate (cos >= 0.99) for 84 of them
+     K  top-1 recall  overlap@10
+    10          1.00        0.46
+    50          1.00        0.74
+   200          1.00        0.81
+  1000          1.00        0.86
+2,077,023 accounts encoded, D=256 complex (512 real); 35s
+variant: centered
+queries 100; exact top-1 is a near duplicate (cos >= 0.99) for 84 of them
+     K  top-1 recall  overlap@10
+    10          1.00        0.49
+    50          1.00        0.77
+   200          1.00        0.83
+  1000          1.00        0.87
+2,077,023 accounts encoded, D=256 complex (512 real); 52s
+variant: rotated
+queries 100; exact top-1 is a near duplicate (cos >= 0.99) for 84 of them
+     K  top-1 recall  overlap@10
+    10          1.00        0.47
+    50          1.00        0.76
+   200          1.00        0.82
+  1000          1.00        0.86

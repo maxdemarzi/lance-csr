@@ -1,0 +1,13 @@
+2,077,023 accounts, D=256, joint RBF sigma 0.35
+C:\Users\maxde\lance-csr\experiments\phase3\.venv\Lib\site-packages\sklearn\linear_model\_logistic.py:599: ConvergenceWarning: lbfgs failed to converge after 400 iteration(s) (status=1):
+STOP: TOTAL NO. OF ITERATIONS REACHED LIMIT
+
+Increase the number of iterations to improve the convergence (max_iter=400).
+You might also want to scale the data as shown in:
+    https://scikit-learn.org/stable/modules/preprocessing.html
+Please also refer to the documentation for alternative solver options:
+    https://scikit-learn.org/stable/modules/linear_model.html#logistic-regression
+  n_iter_i = _check_optimize_result(
+  seed 0: lr AP 0.297  mlp AP 0.395  (204s)
+D=256 head lr   AP 0.297  recall@1% 0.216  (1 seed(s))
+D=256 head mlp  AP 0.395  recall@1% 0.280  (1 seed(s))

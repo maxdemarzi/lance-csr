@@ -1,0 +1,14 @@
+Fetching 5 files:   0%|          | 0/5 [00:00<?, ?it/s]Fetching 5 files:  20%|██        | 1/5 [00:00<00:01,  2.31it/s]Fetching 5 files:  80%|████████  | 4/5 [00:00<00:00,  9.04it/s]Fetching 5 files: 100%|██████████| 5/5 [00:14<00:00,  2.85s/it]
+
+== Abt-Buy: 1081 left, 1092 right, 1081 matched
+method                                 R@1     MRR
+dense                               0.7808  0.8572
+tfidf                               0.6623  0.7610
+hdc_idf                             0.6799  0.7677
+hybrid_proj (beta 2)                0.7925  0.8629
+rrf(hdc_idf, dense)                 0.7342  0.8189
+rrf(tfidf, dense)                   0.7317  0.8199
+rrf(hdc_idf, tfidf, dense)          0.7228  0.8086
+rerank(K=10) of hybrid_proj         0.7428  0.8316
+
+== DBLP-ACM: 2616 left, 2294 right, 2224 matched

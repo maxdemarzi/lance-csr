@@ -1,0 +1,22 @@
+515,088 vectors, 512 dims (7s)
+ground truth (21s)
+
+system                      overlap@10   ms/query   index bytes/vector
+sign+rerank  K=50           0.796            4.5    64
+sign+rerank  K=200          0.917            5.0    64
+sign+rerank  K=1000         0.922            6.0    64
+PQ trained (138s)
+pq64+rerank  nprobe=8   K=50    0.478            1.1    ~72
+pq64+rerank  nprobe=8   K=200   0.615            1.2    ~72
+pq64+rerank  nprobe=8   K=1000  0.804            2.7    ~72
+pq64+rerank  nprobe=32  K=50    0.476            1.1    ~72
+pq64+rerank  nprobe=32  K=200   0.609            1.0    ~72
+pq64+rerank  nprobe=32  K=1000  0.755            3.5    ~72
+pq64+rerank  nprobe=128 K=50    0.476            2.8    ~72
+pq64+rerank  nprobe=128 K=200   0.609            2.5    ~72
+pq64+rerank  nprobe=128 K=1000  0.755            3.6    ~72
+HNSW built (185s)
+hnsw         ef=50            0.883            0.2    ~2176
+hnsw         ef=200           0.884            0.5    ~2176
+hnsw         ef=800           0.884            1.5    ~2176
+total 185s

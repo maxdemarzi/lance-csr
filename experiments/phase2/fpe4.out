@@ -1,0 +1,9 @@
+515,088 accounts, 6,357 positive, 647,939 edges; D=1024
+sigma 16.0 done (358s)
+
+D=1024 complex per component (3 components); prevalence 1.23%  (mean over 3 seeds)
+method                      AP  recall@top1%
+fpe_lr sigma=16.0        0.187         0.193   (AP sd 0.003)
+lr_rawnb                 0.070         0.100   (AP sd 0.001)
+gbm_rawnb                0.284         0.245   (AP sd 0.003)
+gbm_raw                  0.209         0.186   (AP sd 0.002)

@@ -1,0 +1,63 @@
+EBM fitted (121s); 20 pair terms selected
+  add s=1.0 C=0.03: val AP 0.160 (133s)
+C:\Users\maxde\lance-csr\experiments\phase3\.venv\Lib\site-packages\sklearn\linear_model\_logistic.py:599: ConvergenceWarning: lbfgs failed to converge after 300 iteration(s) (status=1):
+STOP: TOTAL NO. OF ITERATIONS REACHED LIMIT
+
+Increase the number of iterations to improve the convergence (max_iter=300).
+You might also want to scale the data as shown in:
+    https://scikit-learn.org/stable/modules/preprocessing.html
+Please also refer to the documentation for alternative solver options:
+    https://scikit-learn.org/stable/modules/linear_model.html#logistic-regression
+  n_iter_i = _check_optimize_result(
+  add s=1.0 C=0.1: val AP 0.171 (146s)
+  add s=2.0 C=0.03: val AP 0.172 (156s)
+C:\Users\maxde\lance-csr\experiments\phase3\.venv\Lib\site-packages\sklearn\linear_model\_logistic.py:599: ConvergenceWarning: lbfgs failed to converge after 300 iteration(s) (status=1):
+STOP: TOTAL NO. OF ITERATIONS REACHED LIMIT
+
+Increase the number of iterations to improve the convergence (max_iter=300).
+You might also want to scale the data as shown in:
+    https://scikit-learn.org/stable/modules/preprocessing.html
+Please also refer to the documentation for alternative solver options:
+    https://scikit-learn.org/stable/modules/linear_model.html#logistic-regression
+  n_iter_i = _check_optimize_result(
+  add s=2.0 C=0.1: val AP 0.177 (169s)
+C:\Users\maxde\lance-csr\experiments\phase3\.venv\Lib\site-packages\sklearn\linear_model\_logistic.py:599: ConvergenceWarning: lbfgs failed to converge after 300 iteration(s) (status=1):
+STOP: TOTAL NO. OF ITERATIONS REACHED LIMIT
+
+Increase the number of iterations to improve the convergence (max_iter=300).
+You might also want to scale the data as shown in:
+    https://scikit-learn.org/stable/modules/preprocessing.html
+Please also refer to the documentation for alternative solver options:
+    https://scikit-learn.org/stable/modules/linear_model.html#logistic-regression
+  n_iter_i = _check_optimize_result(
+  add_pairs s=1.0 C=0.03: val AP 0.178 (195s)
+C:\Users\maxde\lance-csr\experiments\phase3\.venv\Lib\site-packages\sklearn\linear_model\_logistic.py:599: ConvergenceWarning: lbfgs failed to converge after 300 iteration(s) (status=1):
+STOP: TOTAL NO. OF ITERATIONS REACHED LIMIT
+
+Increase the number of iterations to improve the convergence (max_iter=300).
+You might also want to scale the data as shown in:
+    https://scikit-learn.org/stable/modules/preprocessing.html
+Please also refer to the documentation for alternative solver options:
+    https://scikit-learn.org/stable/modules/linear_model.html#logistic-regression
+  n_iter_i = _check_optimize_result(
+  add_pairs s=1.0 C=0.1: val AP 0.180 (221s)
+  add_pairs s=2.0 C=0.03: val AP 0.197 (244s)
+C:\Users\maxde\lance-csr\experiments\phase3\.venv\Lib\site-packages\sklearn\linear_model\_logistic.py:599: ConvergenceWarning: lbfgs failed to converge after 300 iteration(s) (status=1):
+STOP: TOTAL NO. OF ITERATIONS REACHED LIMIT
+
+Increase the number of iterations to improve the convergence (max_iter=300).
+You might also want to scale the data as shown in:
+    https://scikit-learn.org/stable/modules/preprocessing.html
+Please also refer to the documentation for alternative solver options:
+    https://scikit-learn.org/stable/modules/linear_model.html#logistic-regression
+  n_iter_i = _check_optimize_result(
+  add_pairs s=2.0 C=0.1: val AP 0.198 (270s)
+
+Test AP (seed 0): add 0.192 | add_pairs 0.208 | ebm 0.238 | gbm 0.257
+
+Deletion test, 300 true-positive test accounts; normalised AOPC = (method - random) / (oracle - random)
+  scored by add      : add_exact -0.02  add_pairs_exact 0.11  ebm_exact 0.86  treeshap 0.56   (oracle 3.94, random 0.20)
+  scored by add_pairs: add_exact -0.02  add_pairs_exact 0.19  ebm_exact 0.79  treeshap 0.58   (oracle 4.54, random 0.10)
+  scored by ebm      : add_exact -0.06  add_pairs_exact 0.20  ebm_exact 0.93  treeshap 0.68   (oracle 3.53, random 0.19)
+  scored by gbm      : add_exact -0.08  add_pairs_exact 0.07  ebm_exact 0.59  treeshap 0.63   (oracle 4.06, random 0.41)
+total 297s

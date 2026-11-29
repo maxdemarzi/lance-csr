@@ -1,0 +1,50 @@
+  additive s=0.5 C=0.01: val AP 0.127 (16s)
+C:\Users\maxde\lance-csr\experiments\phase3\.venv\Lib\site-packages\sklearn\linear_model\_logistic.py:599: ConvergenceWarning: lbfgs failed to converge after 300 iteration(s) (status=1):
+STOP: TOTAL NO. OF ITERATIONS REACHED LIMIT
+
+Increase the number of iterations to improve the convergence (max_iter=300).
+You might also want to scale the data as shown in:
+    https://scikit-learn.org/stable/modules/preprocessing.html
+Please also refer to the documentation for alternative solver options:
+    https://scikit-learn.org/stable/modules/linear_model.html#logistic-regression
+  n_iter_i = _check_optimize_result(
+  additive s=0.5 C=0.1: val AP 0.141 (32s)
+  additive s=1.0 C=0.01: val AP 0.143 (43s)
+C:\Users\maxde\lance-csr\experiments\phase3\.venv\Lib\site-packages\sklearn\linear_model\_logistic.py:599: ConvergenceWarning: lbfgs failed to converge after 300 iteration(s) (status=1):
+STOP: TOTAL NO. OF ITERATIONS REACHED LIMIT
+
+Increase the number of iterations to improve the convergence (max_iter=300).
+You might also want to scale the data as shown in:
+    https://scikit-learn.org/stable/modules/preprocessing.html
+Please also refer to the documentation for alternative solver options:
+    https://scikit-learn.org/stable/modules/linear_model.html#logistic-regression
+  n_iter_i = _check_optimize_result(
+  additive s=1.0 C=0.1: val AP 0.173 (56s)
+  additive s=2.0 C=0.01: val AP 0.161 (63s)
+C:\Users\maxde\lance-csr\experiments\phase3\.venv\Lib\site-packages\sklearn\linear_model\_logistic.py:599: ConvergenceWarning: lbfgs failed to converge after 300 iteration(s) (status=1):
+STOP: TOTAL NO. OF ITERATIONS REACHED LIMIT
+
+Increase the number of iterations to improve the convergence (max_iter=300).
+You might also want to scale the data as shown in:
+    https://scikit-learn.org/stable/modules/preprocessing.html
+Please also refer to the documentation for alternative solver options:
+    https://scikit-learn.org/stable/modules/linear_model.html#logistic-regression
+  n_iter_i = _check_optimize_result(
+  additive s=2.0 C=0.1: val AP 0.177 (76s)
+
+Part A, test AP (seed 0): additive Fourier model 0.192 (s=2.0, C=0.1) | LightGBM 0.257
+Part B check: additive attributions + the median's score reproduce the score to 3.22e-06
+
+Part B: deletion test, 300 true-positive test accounts, delete top-k of 30 features (to the training median), k=1..5
+
+  scored by the additive model (mean score drop over k=1..5; oracle 3.949, random 0.196):
+    additive_exact  AOPC 3.949   normalised 1.00
+    treeshap        AOPC 2.315   normalised 0.56
+
+  scored by the gbm model (mean score drop over k=1..5; oracle 4.056, random 0.411):
+    additive_exact  AOPC 2.569   normalised 0.59
+    treeshap        AOPC 2.719   normalised 0.63
+
+Part C: cost per explained account: additive exact 5.9 us, TreeSHAP (LightGBM pred_contrib, 300 trees x 127 leaves) 3283.2 us
+  top additive features by mean |contribution|: nbr_in_out_cnt, out_sum, in_uniq, out_uniq, in_cnt
+total 88s

@@ -1,0 +1,17 @@
+515,088 accounts, 6,357 laundering; clients: top 8 banks by laundering accounts + rest; positives per client [87, 79, 65, 58, 58, 54, 46, 32, 5878], accounts per client [2639, 1610, 2172, 2194, 1013, 1022, 1039, 1058, 502341]
+  split 0: sigma 0.3, lambda_rel 0.01 (25s)
+  split 1: sigma 0.3, lambda_rel 0.01 (46s)
+  split 2: sigma 0.3, lambda_rel 0.01 (67s)
+
+per-client test AP (mean over splits), local-only vs federated:
+  client 012   train positives    52: local 0.118 | federated 0.150
+  client 020   train positives    47: local 0.188 | federated 0.321
+  client 001   train positives    39: local 0.152 | federated 0.212
+  client 010   train positives    34: local 0.171 | federated 0.200
+  client 011   train positives    34: local 0.275 | federated 0.357
+  client 023   train positives    32: local 0.294 | federated 0.340
+  client 022   train positives    27: local 0.119 | federated 0.371
+  client 00220 train positives    19: local 0.183 | federated 0.459
+  client rest  train positives  3526: local 0.106 | federated 0.107
+  macro mean over clients: local 0.178 | federated 0.280
+total 67s

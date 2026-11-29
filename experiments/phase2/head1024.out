@@ -1,0 +1,23 @@
+515,088 accounts, D=1024, joint RBF sigma 0.35
+C:\Users\maxde\lance-csr\experiments\phase3\.venv\Lib\site-packages\sklearn\linear_model\_logistic.py:599: ConvergenceWarning: lbfgs failed to converge after 400 iteration(s) (status=1):
+STOP: TOTAL NO. OF ITERATIONS REACHED LIMIT
+
+Increase the number of iterations to improve the convergence (max_iter=400).
+You might also want to scale the data as shown in:
+    https://scikit-learn.org/stable/modules/preprocessing.html
+Please also refer to the documentation for alternative solver options:
+    https://scikit-learn.org/stable/modules/linear_model.html#logistic-regression
+  n_iter_i = _check_optimize_result(
+  seed 0: lr AP 0.252  mlp AP 0.279  (245s)
+C:\Users\maxde\lance-csr\experiments\phase3\.venv\Lib\site-packages\sklearn\linear_model\_logistic.py:599: ConvergenceWarning: lbfgs failed to converge after 400 iteration(s) (status=1):
+STOP: TOTAL NO. OF ITERATIONS REACHED LIMIT
+
+Increase the number of iterations to improve the convergence (max_iter=400).
+You might also want to scale the data as shown in:
+    https://scikit-learn.org/stable/modules/preprocessing.html
+Please also refer to the documentation for alternative solver options:
+    https://scikit-learn.org/stable/modules/linear_model.html#logistic-regression
+  n_iter_i = _check_optimize_result(
+  seed 1: lr AP 0.256  mlp AP 0.281  (460s)
+D=1024 head lr   AP 0.254  recall@1% 0.245  (2 seed(s))
+D=1024 head mlp  AP 0.280  recall@1% 0.259  (2 seed(s))

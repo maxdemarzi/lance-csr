@@ -1,0 +1,38 @@
+2,077,023 accounts, 41,857 positive, 2,998,917 edges; D=256
+C:\Users\maxde\lance-csr\experiments\phase2\.venv\Lib\site-packages\sklearn\linear_model\_logistic.py:599: ConvergenceWarning: lbfgs failed to converge after 400 iteration(s) (status=1):
+STOP: TOTAL NO. OF ITERATIONS REACHED LIMIT
+
+Increase the number of iterations to improve the convergence (max_iter=400).
+You might also want to scale the data as shown in:
+    https://scikit-learn.org/stable/modules/preprocessing.html
+Please also refer to the documentation for alternative solver options:
+    https://scikit-learn.org/stable/modules/linear_model.html#logistic-regression
+  n_iter_i = _check_optimize_result(
+C:\Users\maxde\lance-csr\experiments\phase2\.venv\Lib\site-packages\sklearn\linear_model\_logistic.py:599: ConvergenceWarning: lbfgs failed to converge after 400 iteration(s) (status=1):
+STOP: TOTAL NO. OF ITERATIONS REACHED LIMIT
+
+Increase the number of iterations to improve the convergence (max_iter=400).
+You might also want to scale the data as shown in:
+    https://scikit-learn.org/stable/modules/preprocessing.html
+Please also refer to the documentation for alternative solver options:
+    https://scikit-learn.org/stable/modules/linear_model.html#logistic-regression
+  n_iter_i = _check_optimize_result(
+C:\Users\maxde\lance-csr\experiments\phase2\.venv\Lib\site-packages\sklearn\linear_model\_logistic.py:599: ConvergenceWarning: lbfgs failed to converge after 400 iteration(s) (status=1):
+STOP: TOTAL NO. OF ITERATIONS REACHED LIMIT
+
+Increase the number of iterations to improve the convergence (max_iter=400).
+You might also want to scale the data as shown in:
+    https://scikit-learn.org/stable/modules/preprocessing.html
+Please also refer to the documentation for alternative solver options:
+    https://scikit-learn.org/stable/modules/linear_model.html#logistic-regression
+  n_iter_i = _check_optimize_result(
+sigma 0.35 done (223s)
+sigma 0.5 done (326s)
+
+D=256 complex per component (3 components); prevalence 2.02%  (mean over 3 seeds)
+method                      AP  recall@top1%
+fpe_prod_h1_quantile_lr sigma=0.35   0.291         0.213   (AP sd 0.002)
+lr_rawnb                 0.113         0.102   (AP sd 0.004)
+gbm_rawnb                0.352         0.248   (AP sd 0.002)
+gbm_raw                  0.281         0.205   (AP sd 0.003)
+fpe_prod_h1_quantile_lr sigma=0.5   0.296         0.216   (AP sd 0.003)

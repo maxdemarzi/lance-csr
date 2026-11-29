@@ -1,0 +1,25 @@
+
+== PTC_FM: 242 graphs, avg nodes 17.0, majority 0.649
+  GraphHD D=4096   acc 0.596 (sd 0.009)
+  GraphHD D=10000  acc 0.602 (sd 0.019)
+  WL + linear SVM      acc 0.634 (sd 0.011)
+
+== NCI1: 3785 graphs, avg nodes 29.8, majority 0.529
+  GraphHD D=4096   acc 0.636 (sd 0.002)
+  GraphHD D=10000  acc 0.638 (sd 0.002)
+  WL + linear SVM      acc 0.749 (sd 0.001)
+
+== DD: 1178 graphs, avg nodes 284.3, majority 0.587
+  GraphHD D=4096   acc 0.741 (sd 0.001)
+  GraphHD D=10000  acc 0.752 (sd 0.003)
+  WL + linear SVM      acc 0.735 (sd 0.000)
+
+== MUTAG: 135 graphs, avg nodes 18.9, majority 0.689
+  GraphHD D=4096   acc 0.844 (sd 0.001)
+  GraphHD D=10000  acc 0.842 (sd 0.007)
+  WL + linear SVM      acc 0.849 (sd 0.014)
+
+== PROTEINS: 975 graphs, avg nodes 43.4, majority 0.648
+  GraphHD D=4096   acc 0.702 (sd 0.004)
+  GraphHD D=10000  acc 0.701 (sd 0.004)
+  WL + linear SVM      acc 0.730 (sd 0.004)
