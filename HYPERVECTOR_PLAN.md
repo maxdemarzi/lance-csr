@@ -1324,5 +1324,6 @@ Script `experiments/phase3/elliptic_pp_actors.py 512`, 3 seeds. Nodes are (addre
 Temporal split: train steps 1-29, validation 30-34, test 35-49 (121,805 rows, 114,345 of them new addresses). No neighbour features (the address graph has no time column).
 Test AP, all rows / new addresses only / oracle F1: boosting 0.466 (sd 0.007) / 0.450 / 0.452 | encoder + MLP head (D=512) 0.436 (sd 0.034) / 0.439 / 0.406 |
 encoder + logistic head 0.329 (sd 0.036) / 0.332 / 0.374.
-Reading: on real data the encoder with an MLP head reaches 94% of boosting's AP (97% on new addresses), but does not tie it: the gap of 0.03 is within about one sd of the encoder
-seeds on new addresses but boosting is ahead on all three seeds on all rows. Neighbour features were not tested. This is Bitcoin, not bank data, so item 4 (real bank-style data) stays open.
+Per-seed AP (all rows), boosting vs encoder + MLP: seed 0 0.456 vs 0.417, seed 1 0.467 vs 0.484 (encoder ahead), seed 2 0.474 vs 0.408.
+Reading: on real data the encoder with an MLP head reaches 94% of boosting's AP (98% on new addresses) and is about one encoder sd (0.034) behind on average; it won one of three seeds,
+so this is close to a tie with boosting steadier (sd 0.007). Three seeds, one split. Neighbour features were not tested. This is Bitcoin, not bank data, so item 4 (real bank-style data) stays open.
