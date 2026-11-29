@@ -1352,3 +1352,32 @@ under every additive scorer, and tie it-ish under the boosting scorer (0.59 vs 0
 quality. The EBM, not TreeSHAP, is the baseline an explainable hypervector model has to beat, and on this evidence it does not: it is both more accurate and at least as faithful.
 Correction: a first run of this script read the Fourier features in the wrong layout and produced meaningless deletion numbers for the two Fourier models (negative scores); fixed, rerun, and the old output kept
 untracked as aml_additive_pairs_v1_bad_layout.out. Caveats: one seed, synthetic data, median-replacement deletion is out of distribution, EBM and LightGBM are not tuned.
+
+## Six-hour autonomous session, 2026-11-28 (ideas generated after the explainability results; all internal-use data, nothing redistributed)
+
+### Idea 1: sum-only ("sufficient statistic") learning on Elliptic++ actors (`experiments/phase3/suffstat_pp.py`, `suffstat_controls.py`, `suffstat_exact_dp.py`)
+Model: class-balanced weighted ridge on random Fourier features phi(x) = [cos, sin](sigma W x) / sqrt(D) (+ constant), target +-1. Everything it needs is A = sum w phi phi^T and b = sum w phi y.
+Accuracy (test AP, train steps 1-29, validation 30-34, test 35-49, all rows, lambda picked on validation AP): the bandwidth matters a lot: D=1024, sigma 0.35 -> 0.311, 0.2 -> 0.346, 0.1 -> 0.390,
+0.05 -> 0.450 (sd 0.007), 0.02 -> 0.459 (sd 0.008, 3 seeds, lambda_rel 1e-5), 0.01 -> 0.393. The earlier logistic head used sigma 0.35 and reached 0.329, so the bandwidth, not the head, was the problem there.
+Controls with the same ridge: linear [Z, 1] 0.226; quadratic [Z, Z^2, all Z_i Z_j, 1] (1,596 dims) 0.441. Reference: boosting 0.466 (sd 0.007), plain MLP 0.494, frozen-Fourier MLP 0.436.
+Reading: the model is a smooth low-order kernel regression, not a mysterious hypervector effect (a quadratic feature map is within 0.02); it is within about 0.01 of boosting (inside the Fourier model's own seed spread) and 0.035 below the plain MLP.
+Properties (float64 check, seed 0, D=1024, sigma 0.02):
+- Federation EXACT: five banks (address-hash split of the training rows), sum of their A and b vs pooled: max |dA| 1.7e-13, max test-score difference 1.2e-11 to 3.7e-9, identical AP (0.3293 / 0.4571 at lambda_rel 1e-3 / 1e-5).
+  The first run (float32 statistics, lambda_rel 1e-5) looked inexact (weights differed by 34, AP 0.453 vs 0.463): that was float32 accumulation in an ill-conditioned solve, not a property of the method (my first error; fixed by float64).
+  BENEFIT of federation NOT shown: with a random 1/5 split of addresses each bank-only model scored 0.318-0.362 vs 0.329 federated at lambda_rel 1e-3, because an IID split contains no cross-institution structure. A non-IID or cross-bank-feature test is needed and was not run (the Elliptic++ table has no bank field).
+- Unlearning EXACT: removing a random 5% of training rows by subtracting their statistics equals retraining on the rest (max score diff 2e-11 to 3.5e-9, identical AP). Update 2.4 s (re-reading the removed rows, then solving)
+  vs 18.7 s to rebuild all statistics; boosting must retrain completely.
+- Drift (test-then-train, labels for step t-2 arrive after scoring step t; fit on train + validation first; single seed): ridge static 0.576, with updates gamma 1.0 0.579, gamma 0.9 0.578, gamma 0.7 0.572 (forgetting does NOT help);
+  boosting static 0.555, boosting retrained every 3 steps 0.579. So the streaming update equals periodic retraining in accuracy at millisecond cost per step (the add-and-solve is a few seconds at D=1024), and static ridge beats static boosting by 0.021 in this one-seed run.
+- Differential privacy FAILS in this form: Gaussian noise on one release of (A, b), record-level add/remove sensitivity sqrt(2) w_max, lambda re-selected on validation: test AP 0.14-0.21 at every eps from 1 to 100
+  (noise-free 0.456 at D=1024, 0.386 at D=256). With ~2,000 coefficients and 215k rows the noise swamps the small-eigenvalue directions the model relies on. Lower dimension, unweighted statistics or output perturbation were not tried.
+Caveats: one split, one dataset (Bitcoin), federation benefit and DP untested beyond the above, drift run single-seed, the boosting reference is untuned, and the plain MLP is still the most accurate model.
+Verdict on idea 1: real, exact, cheap properties (federation, unlearning, streaming) with accuracy within about 0.01 of boosting; but they belong to any fixed-feature ridge (a quadratic feature map has them too), privacy fails, and the federation benefit is unproven.
+
+### Idea 2: few-shot typology hunt with an analyst in the loop (`experiments/phase2/aml_typology_hunt.py`; AMLworld HI-Small patterns, 370 patterns of 8 types, 8 types x 30 seed draws)
+Rocchio updates (relevant mean minus 0.5 x non-relevant mean) on directed VS-Graph hypervectors, on a 1-WL histogram and on 16 handcrafted stats; plus a refit logistic regression on the WL histogram. Analyst labels the 10 top-ranked unlabelled patterns per round.
+Initial ranking (round 0) average precision over the pool, k = 1 / 2 / 5 seeds: hypervector 0.624 / 0.628 / 0.635, WL 0.533 / 0.528 / 0.521, stats 0.453 / 0.506 / 0.584 (random 0.125).
+Discovery: fraction of the type's remaining instances found after reviewing 10 / 20 / 30 patterns, k=1: hypervector 0.163 / 0.327 / 0.472, WL 0.137 / 0.286 / 0.425, stats 0.143 / 0.275 / 0.387, refit LR 0.137 / 0.216 / 0.370;
+k=2: hypervector 0.482 at 30 vs WL 0.483; k=5: 0.525 vs 0.523 (stats 0.463). The refit logistic regression is worse than the simple Rocchio update at every point.
+Reading: the hypervector encoding gives a clear initial-ranking edge over WL at every k (about +0.09 AP) but after a few review rounds the advantage is only about +0.05 discovery at k=1 and nothing at k >= 2.
+Caveats: patterns are synthetic and small, no seed sd computed, WL and stats use the simplest similarity, and my first metric (AP over the still-unlabelled pool) fell for every method because the analyst removes the easy instances, so it was replaced by the discovery table.
