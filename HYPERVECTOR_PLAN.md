@@ -1399,3 +1399,13 @@ Caveats: (1) re-ranking needs the full float vectors (about 2 KB each); the benc
 (no OPQ, no PQ with more sub-quantisers), and PQ on these clustered, near-duplicate vectors may be unusually weak; (6) the Lance IVF_FLAT Hamming index in the Rust crate was not part of this benchmark (FAISS was used).
 Literature check (search snippets): one-shot federated ridge from sufficient statistics (arXiv 2601.08216), exact unlearning for ridge heads (arXiv 2603.12977), Fed3R (random-feature recursive ridge) and federated HDC with differential privacy (arXiv 2411.01140)
 already exist, so the sum-only mechanism of idea 1 is not novel; this project only adds application evidence on fraud-style data.
+
+### Idea 3: novelty from the memory as a drift and uncertainty signal (`experiments/phase3/novelty_pp.py`; Elliptic++ actors; boosting trained on steps 1-29, Platt on 30-34, scored on test steps 35-49; FAILED after controls)
+Signals: mean Hamming distance to the 5 nearest stored sign codes (hypervector memory), mean Euclidean distance to the 5 nearest training rows (dense kNN), boosting's own closeness to p = 0.5, and a domain classifier (train vs test regime).
+First result (looked strong): Spearman across test steps between a signal's step mean and boosting's per-step AP: Hamming -0.84 (p < 0.01), kNN -0.82, domain classifier -0.56 (raw margin), boosting confidence -0.08;
+abstaining on the 20% / 50% most novel rows lifted the kept AP from 0.455 to 0.518 / 0.539.
+Controls (added after noticing that 20 of the 55 features are block numbers that identify the time step): the plain time trend Spearman(step index, boosting AP) is -0.82, as strong as the novelty signals;
+partial correlations controlling for step index fall to -0.30 (Hamming) and -0.16 (kNN); with the 20 block-number columns removed the correlations are -0.26 and -0.22 (p 0.35 and 0.43) and abstaining on the novel rows makes the kept AP WORSE than
+no abstention (0.442 / 0.431 and 0.442 / 0.410 vs 0.455). The domain classifier is degenerate for ranking within the test period (it separates every test row, so abstention keeps everything; its raw margin has partial correlation -0.51, one dataset, 15 steps).
+Verdict: the headline was an artefact of time-identifying features, not evidence that memory distance flags drift or errors. Boosting's own closeness to p = 0.5 is not a fair uncertainty measure for a rare-class ranking task (it removed the shifted positives and dropped AP to 0.02), so it is not a baseline worth beating.
+The hypervector Hamming memory and dense kNN behaved the same throughout (no hypervector advantage). Not retried with other drift signals.
