@@ -1501,3 +1501,9 @@ Cuts: train <= a, validation a+1..a+5, test >= a+6. Boosting configuration chose
   a=34 (test >= 40, 5.7%):          ridge 0.428 (sd 0.008) | MLP 0.433 (sd 0.014) | tuned boosting 0.330 (sd 0.011)
 Reading: at every cut the sum-only ridge and the plain MLP beat boosting by 0.07 to 0.16 AP, so the own-features advantage is not an artefact of one split; ridge and MLP are about level (ridge ahead at a=24 and a=29, MLP marginally at a=19 and a=34).
 Caveats: one dataset, features chosen after seeing that absolute-time columns hurt smooth models, boosting selection from only 3 configurations here (a wider random search follows if present below), and the graph-context setting reverses the ridge's position (MLP > boosting > ridge).
+
+### Broader boosting search on Elliptic++ actors (`experiments/phase3/elliptic_pp_boost_search.py`; own features, absolute-time columns dropped; 24 random configurations incl. feature subsampling; boosting seed 0; internal use only)
+Rule A (fit on steps <= 29, select by AP on 30-34): test AP 0.466. Rule B (select by AP on 25-29 after a fit on steps <= 24, then refit the chosen configuration on steps <= 29): test AP 0.476. Oracle (best test AP over the 24 configurations, unknowable in practice): 0.522
+(lr 0.066, 15 leaves, min leaf 2000, L2 10, 200 rounds, feature fraction 0.5).
+Reading: a wider search and a selection rule that validates further from the training window do not close the gap: tuned boosting stays at 0.47-0.48 (oracle 0.52) vs ridge 0.606 and MLP 0.602 on the same split, so the smooth-model advantage on this dataset is not a tuning artefact of the earlier 8-configuration grid.
+Caveats: one seed per configuration, 24 random configurations rather than a full Bayesian search, HistGradientBoosting only (no LightGBM or XGBoost tuning), one dataset.
