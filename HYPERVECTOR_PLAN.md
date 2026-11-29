@@ -1446,3 +1446,9 @@ Hypervector-style context (bundle the neighbours' Fourier embeddings, D=256 comp
 i.e. WORSE than concatenating the neighbour feature means (0.694 / 0.779). Bandwidths 0.05 and 0.1 were not run.
 Reading: with graph context the ranking is MLP > boosting > ridge, the reverse of the own-features-only result (ridge 0.606 vs tuned boosting 0.48). The sum-only ridge's advantage over tuned boosting is therefore specific to the own-features setting;
 the hypervector bundle did not beat plain feature concatenation on this graph. Caveats: undated edges, two bandwidths untested for the bundle, MLP and boosting not tuned beyond the grid above.
+
+### Replication on the original Elliptic transaction graph (`experiments/phase3/elliptic_ridge.py`; train 26,381 / validation 3,513 / test 16,670 labelled nodes; 279 inputs = own + mean-out + mean-in; internal use only)
+Test AP: ridge on Fourier features (sum-only; sigma 0.02 chosen on validation, 3 seeds) 0.777 (sd 0.003) | boosting (8-configuration grid, chosen by validation = the fixed lr 0.1 / 63-leaf config) 0.795; best of grid 0.804 | plain MLP 0.801 (sd 0.005).
+Reference from earlier sessions: FPE with bundled neighbour embeddings and a logistic head 0.805, GraphSAGE 0.799, GCN 0.704, GIN 0.544.
+Reading: on this dataset the sum-only ridge is NOT ahead of boosting (0.777 vs 0.795), so the Elliptic++ own-features advantage (0.606 vs 0.48) does not generalise; and the hypervector-bundle form of graph context (0.805) was the best head here but the worst on Elliptic++ (0.654 / 0.739 vs 0.694 / 0.779 concatenated).
+Conclusion across the two real datasets: no model family wins consistently; the plain MLP is first or tied first on both.
