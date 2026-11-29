@@ -1452,3 +1452,10 @@ Test AP: ridge on Fourier features (sum-only; sigma 0.02 chosen on validation, 3
 Reference from earlier sessions: FPE with bundled neighbour embeddings and a logistic head 0.805, GraphSAGE 0.799, GCN 0.704, GIN 0.544.
 Reading: on this dataset the sum-only ridge is NOT ahead of boosting (0.777 vs 0.795), so the Elliptic++ own-features advantage (0.606 vs 0.48) does not generalise; and the hypervector-bundle form of graph context (0.805) was the best head here but the worst on Elliptic++ (0.654 / 0.739 vs 0.694 / 0.779 concatenated).
 Conclusion across the two real datasets: no model family wins consistently; the plain MLP is first or tied first on both.
+
+### Placebo checks for the graph-context lift (`experiments/phase3/elliptic_pp_placebo.py`; Elliptic++ actors; DROP_ABS_TIME=1; 3 seeds; test AP; boosting uses the validation-chosen config; internal use only)
+Inputs: own features only / + log same-step degrees only / + neighbour means over RANDOM same-step rows with the same in/out degrees (placebo) / + neighbour means over the real same-step links.
+  plain MLP: 0.602 / 0.565 / 0.648 / 0.779
+  boosting:  0.480 / 0.513 / 0.522 / 0.731
+Reading: degree information and random same-step neighbours explain only a small part of the lift (placebo recovers about 26% of the MLP's gain and 17% of boosting's); the real neighbours add 0.13 (MLP) and 0.21 (boosting) beyond the placebo, so most of the graph-context lift is neighbour information, not an artefact of same-step presence or degree.
+What this does NOT rule out: the edge list has no dates, so a real link could encode information from steps after the row's own step (a leak a dated graph would remove); the placebo cannot test that. Treat 0.78 / 0.73 as an upper estimate of time-resolved graph performance.
