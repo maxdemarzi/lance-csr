@@ -1507,3 +1507,8 @@ Rule A (fit on steps <= 29, select by AP on 30-34): test AP 0.466. Rule B (selec
 (lr 0.066, 15 leaves, min leaf 2000, L2 10, 200 rounds, feature fraction 0.5).
 Reading: a wider search and a selection rule that validates further from the training window do not close the gap: tuned boosting stays at 0.47-0.48 (oracle 0.52) vs ridge 0.606 and MLP 0.602 on the same split, so the smooth-model advantage on this dataset is not a tuning artefact of the earlier 8-configuration grid.
 Caveats: one seed per configuration, 24 random configurations rather than a full Bayesian search, HistGradientBoosting only (no LightGBM or XGBoost tuning), one dataset.
+
+### What explains the smooth-model advantage: controls on the cleaned features (`experiments/phase3/suffstat_controls.py` with DROP_ABS_TIME=1; Elliptic++ own features, 51 inputs; test AP; internal use only)
+Ridge (sufficient statistics, lambda chosen on validation): linear 0.437 | quadratic ([x, x^2, all x_i x_j], 1,378 dims) 0.571 | random Fourier D=1024: sigma 0.01 0.537, 0.02 0.606 (sd 0.011), 0.05 0.591, 0.1 0.588. Tuned boosting 0.47-0.48 on the same split.
+Reading: even a LINEAR ridge on the cleaned features is within 0.04 of tuned boosting, and a quadratic one is within 0.01 of the Fourier ridge's worst bandwidth; the Fourier layer adds about 0.035 over the quadratic map. So under this temporal shift the robustness comes from low-order smooth models in general,
+not from anything specific to hypervector encoding; random Fourier features are simply the best of the smooth maps tried, with bandwidth mattering (0.02 vs 0.01 is a 0.07 swing).
