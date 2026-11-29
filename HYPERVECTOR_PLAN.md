@@ -1430,3 +1430,10 @@ Reading: the absolute-time columns hurt the smooth models by about 0.14 and help
 'the encoder is 94% of boosting' and 'plain MLP beats boosting' were made on all 55 features). Without them the smooth models are far ahead of untuned boosting on the late test steps (0.60 vs 0.33).
 This is NOT yet a fair statement about boosting: its configuration was fixed and not tuned (see the tuning grid result below, if present). The novelty experiment's 'no_block' control removed the 16 behavioural columns as well as the 4
 absolute-time ones, so its conclusion needs that caveat (the time-trend correlation of -0.82 between step index and boosting AP is unaffected).
+
+### Tuned boosting on Elliptic++ actors (`experiments/phase3/elliptic_pp_boost_tune.py`; own features; 8-configuration grid; boosting seed 0, one seed per config; internal use only)
+Grid over learning rate, leaves, minimum samples per leaf, L2 and rounds (all class-balanced). Test AP: all 55 features: fixed config (lr 0.1, 63 leaves) 0.456; chosen by validation AP (lr 0.02, 15 leaves, min leaf 1000, L2 30, 500 rounds) 0.477; best of grid 0.506 (oracle, unknowable in practice).
+Without the 4 absolute-time columns: fixed config 0.292; chosen by validation (lr 0.05, 7 leaves, min leaf 200, L2 10, 300 rounds) 0.479; best of grid 0.491.
+Updated comparison on the late test steps (own features): ridge on Fourier features without absolute time 0.606 (sd 0.011, lambda chosen on validation) and plain MLP 0.602 vs tuned boosting 0.479-0.506 whichever feature set. The smooth models are ahead by about 0.10-0.12 AP;
+heavy regularisation helps boosting a lot (0.29 -> 0.48) but not enough. Caveats: one dataset, one temporal split, only 8 boosting configurations (no feature subsampling, no depth sweep beyond leaves), boosting one seed per config, and the smooth models' bandwidth and lambda were also
+chosen on a validation window one step after training. This is the first measured accuracy advantage over tuned boosting in the project, on real data, but it is specific to a strong temporal shift where boosting fits the training period too closely.

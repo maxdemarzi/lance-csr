@@ -53,7 +53,7 @@ def main():
     # boosting
     res = []
     for seed in range(3):
-        gb = HistGradientBoostingClassifier(learning_rate=0.1, max_leaf_nodes=63, max_iter=300, early_stopping=False, class_weight="balanced", random_state=seed).fit(G[tr], y[tr])
+        gb = HistGradientBoostingClassifier(learning_rate=0.05, max_leaf_nodes=7, min_samples_leaf=200, l2_regularization=10.0, max_iter=300, early_stopping=False, class_weight="balanced", random_state=seed).fit(G[tr], y[tr])  # config chosen on validation in elliptic_pp_boost_tune.py
         res.append(ap(y[te], gb.decision_function(G[te])))
     out["boosting"] = res
     print(f"  boosting (own+neighbours) test AP {np.mean(res):.3f} (sd {np.std(res):.3f}) per seed {np.round(res,3).tolist()} ({time.perf_counter()-t0:.0f}s)", flush=True)
