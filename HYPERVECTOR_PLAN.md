@@ -1299,3 +1299,21 @@ query record is always first, and top-10 agreement with the in-memory two-stage 
 NOT done: no timing or scale test through this Rust path (the earlier Python test on 2,077,023 real vectors showed parity with a tuned brute-force scan at that
 scale, not a speed-up); Lance's IVF_RQ (RaBitQ) is not wired in; the dense `HvIndex` has no Lance-index path yet; edits made after the index is built are not
 reflected in it until it is rebuilt (tombstones are handled by rerank, new rows are not indexed).
+
+### Research round 4 and the additive-attribution test against TreeSHAP (2026-11-28; AML HI-Small, seed 0, ONE seed, synthetic data)
+Search snippets only (no full papers read). Findings: no source shows hyperdimensional computing beating gradient boosting on tabular data (a direct search found none; a
+2026 comparison, "Beyond Accuracy", reports boosting gives the best balance of performance, calibration and interpretability); the HDC survey (arXiv 2308.00685) says RBF
+or end-to-end learned encoders boost accuracy on continuous data, and THDC (arXiv 2602.00116) trains the item memory by backpropagation; a 2026 AML paper uses deletion curves to
+show TreeSHAP is faithful on tabular AML models; KONTOGRAPH (arXiv 2608.22389) argues SHAP's many model evaluations per instance are costly under a 200 ms budget.
+Structural point found while planning the test: the joint-kernel (product) FPE encoder cannot be split into exact per-feature terms, and the MLP head is non-additive, so
+"exact attribution" does not hold on the encoder that matches boosting. The additive variant (per-feature random Fourier encoding, logistic head, 30 inputs; score is an exact sum
+of per-feature terms) was tested in `experiments/phase2/aml_additive.py` against LightGBM (300 trees, 127 leaves, not tuned) + TreeSHAP (pred_contrib).
+- Accuracy (test AP): additive Fourier model 0.192 (s=2.0, C=0.1) vs LightGBM 0.257 (tuned HistGB reference 0.291; product encoder + MLP head 0.275-0.280). The additive model gives up about 25% of AP.
+- Deletion test (300 true-positive test accounts, delete the top 5 of 30 features to the training median; normalised AOPC = (method - random) / (greedy oracle - random)):
+  scored by the additive model: additive exact 1.00 (by construction, it is the model's own decomposition, measured from the deletion reference), TreeSHAP 0.56;
+  scored by the LightGBM model: additive exact 0.59, TreeSHAP 0.63.
+- Cost per explained account: additive exact 5.7 us vs TreeSHAP 2,850 us (about 500x; LightGBM batch pred_contrib, one process).
+Caveats: a first version measured the additive attribution from zero instead of from the deletion reference and understated it (0.40 / 0.19; kept as aml_additive_v1_zero_reference.out, untracked);
+one seed; synthetic data; LightGBM untuned; median-replacement deletion is out of distribution; exactness holds only for the additive model, which is the less accurate one.
+Reading: an explanation that is exact and about 500x cheaper exists, but only for a model about 25% worse in AP, and its explanations transfer to boosting about as well as TreeSHAP's
+(0.59 vs 0.63). On this evidence explainability is a cost trade, not a faithfulness or accuracy win. TreeSHAP at 2.9 ms per account is not a blocker outside very tight latency budgets.
