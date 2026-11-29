@@ -1,11 +1,13 @@
 """Equal-bytes nearest-neighbour benchmark on real (clustered) account vectors (internal use, see DATASETS.md): sign codes vs product quantisation vs dense HNSW.
 
-Vectors: the 2,077,023 AMLworld HI-Medium accounts encoded exactly as real_index_recall.py (10 rank-normal log features, joint-RBF Fourier features, D=256 complex = 512 real
+Vectors: the AMLworld accounts of the dataset selected by env AML_TRANS (HI-Small 515,088 by default; HI-Medium 2,077,023 with AML_TRANS=data/medium/HI-Medium_Trans.csv) encoded exactly as real_index_recall.py (10 rank-normal log features, joint-RBF Fourier features, D=256 complex = 512 real
 dims, sigma 0.5; cosine = dot / D). Queries: random accounts (200, the query itself excluded). Ground truth: exact top-10 by cosine (FAISS flat inner product).
 Systems (single thread for latency; the first-stage index is held in RAM, full float vectors are only used to re-rank candidates):
   sign+rerank   mean-centred sign codes (512 bits = 64 bytes) in a FAISS binary flat index (exact Hamming), top-K candidates re-ranked by exact cosine
   pq64+rerank   FAISS IVF-PQ with 64 sub-quantisers x 8 bits = 64 bytes per vector (nlist 2048), top-K candidates re-ranked by exact cosine
   hnsw          hnswlib HNSW on the float vectors (M=16), no quantisation (about 2 KB per vector)
+  bin_hnsw / bin_ivf   FAISS IndexBinaryHNSW (M=32) and IndexBinaryIVF (1024 lists) on the same sign codes, top-200 re-ranked exactly (sublinear first stages for the 64-byte codes)
+Caveat: the vectors contain many near-duplicates, so the exact top-10 is partly arbitrary among ties and overlap@10 is capped below 1 for every method.
 Reported: overlap@10 with the exact top-10, milliseconds per query, and index bytes per vector held in RAM.
 Usage: python ann_bytes_bench.py
 """
@@ -53,6 +55,7 @@ def main():
         s = F[c] @ q
         return c[np.argsort(-s)[:k]]
 
+    del flat
     faiss.omp_set_num_threads(1)
     # sign codes (mean-centred), 64 bytes
     mu = F.mean(axis=0, keepdims=True)
@@ -68,6 +71,35 @@ def main():
             _, I = bidx.search(qbits[r : r + 1], K + 1)
             found.append(rerank(I[0], Qv[r], qi[r]))
         print(f"sign+rerank  K={K:<5}        {overlap(found, truth):.3f}        {1e3*(time.perf_counter()-t)/Q:7.1f}    64", flush=True)
+    # sublinear first stages on the same sign codes
+    bh = faiss.IndexBinaryHNSW(2 * D, 32)
+    bh.hnsw.efConstruction = 100
+    faiss.omp_set_num_threads(8)
+    bh.add(bits)
+    faiss.omp_set_num_threads(1)
+    print(f"binary HNSW built ({time.perf_counter()-t0:.0f}s)", flush=True)
+    for ef in (64, 256, 1024):
+        bh.hnsw.efSearch = ef
+        t = time.perf_counter()
+        found = []
+        for r in range(Q):
+            _, I = bh.search(qbits[r : r + 1], 201)
+            found.append(rerank(I[0], Qv[r], qi[r]))
+        print(f"bin_hnsw     ef={ef:<5} K=200   {overlap(found, truth):.3f}        {1e3*(time.perf_counter()-t)/Q:7.1f}    ~{64 + 32*2*4}", flush=True)
+    del bh
+    q2 = faiss.IndexBinaryFlat(2 * D)
+    bi = faiss.IndexBinaryIVF(q2, 2 * D, 1024)
+    bi.train(bits[rng.choice(n, size=min(n, 200_000), replace=False)])
+    bi.add(bits)
+    for npb in (4, 16, 64):
+        bi.nprobe = npb
+        t = time.perf_counter()
+        found = []
+        for r in range(Q):
+            _, I = bi.search(qbits[r : r + 1], 201)
+            found.append(rerank(I[0], Qv[r], qi[r]))
+        print(f"bin_ivf      nprobe={npb:<3} K=200 {overlap(found, truth):.3f}        {1e3*(time.perf_counter()-t)/Q:7.1f}    ~{64 + 4}", flush=True)
+    del bi
     # IVF-PQ 64 bytes
     quant = faiss.IndexFlatIP(2 * D)
     pq = faiss.IndexIVFPQ(quant, 2 * D, 2048, 64, 8, faiss.METRIC_INNER_PRODUCT)

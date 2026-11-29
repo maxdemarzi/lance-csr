@@ -1381,3 +1381,21 @@ Discovery: fraction of the type's remaining instances found after reviewing 10 /
 k=2: hypervector 0.482 at 30 vs WL 0.483; k=5: 0.525 vs 0.523 (stats 0.463). The refit logistic regression is worse than the simple Rocchio update at every point.
 Reading: the hypervector encoding gives a clear initial-ranking edge over WL at every k (about +0.09 AP) but after a few review rounds the advantage is only about +0.05 discovery at k=1 and nothing at k >= 2.
 Caveats: patterns are synthetic and small, no seed sd computed, WL and stats use the simplest similarity, and my first metric (AP over the still-unlabelled pool) fell for every method because the analyst removes the easy instances, so it was replaced by the discovery table.
+
+### Idea 4: equal-bytes nearest-neighbour benchmark, sign codes vs product quantisation vs HNSW (`experiments/phase2/ann_bytes_bench.py`; real AMLworld account vectors; 200 random queries; ONE run each)
+Vectors: joint-RBF Fourier features of the account features (D=256 complex = 512 real dims, sigma 0.5), as in the earlier scale test; ground truth = exact top-10 by cosine (FAISS flat). The vectors contain many near-duplicates, so the
+exact top-10 is partly arbitrary among ties and overlap@10 is capped below 1 for every method (HNSW tops out at 0.85-0.88). Index bytes are what the first-stage index holds in RAM; all systems re-rank candidates with the exact float vectors.
+HI-Medium, 2,077,023 vectors, single-thread query latency:
+  sign codes (mean-centred, 512 bits = 64 B) + exact re-rank: brute-force Hamming scan K=50/200/1000: overlap 0.763 / 0.881 / 0.897, 13.8 / 12.0 / 14.2 ms (linear in N, 4.5-6 ms at 515k vectors);
+  sign codes in FAISS binary IVF (1024 lists), top-200 re-ranked: nprobe 4 / 16 / 64: 0.868 / 0.880 / 0.880 at 0.2 / 0.4 / 1.0 ms (about 68 B per vector);
+  sign codes in FAISS binary HNSW (M=32), top-200 re-ranked: ef 64 / 256 / 1024: 0.813 / 0.823 / 0.823 at 0.7 / 1.2 / 2.4 ms (about 320 B);
+  IVF-PQ with 64 bytes per vector (64 sub-quantisers x 8 bits, 2048 lists) + re-rank: 0.42-0.69 at 1-8 ms (best 0.685 at K=1000);
+  float HNSW (hnswlib, M=16, no quantisation): ef 50 / 200 / 800: 0.851 / 0.851 / 0.855 at 0.4 / 0.8 / 1.7 ms (about 2,176 B per vector).
+HI-Small (515,088 vectors): sign + re-rank 0.796 / 0.917 / 0.922 (K = 50 / 200 / 1000, 4.5-6 ms), PQ 0.48-0.80, float HNSW 0.883.
+Reading: at equal bytes the sign codes beat product quantisation by a wide margin on these vectors (about 0.88 vs 0.57-0.69), and binary IVF + exact re-rank matches or beats float HNSW in overlap at about 32x smaller index
+and similar latency (0.4 ms). This is the first measured, cost-based advantage in this project that holds against a strong standard baseline, though only for this vector family.
+Caveats: (1) re-ranking needs the full float vectors (about 2 KB each); the benchmark holds them in RAM, so the memory saving applies to the first-stage index only and a disk-resident re-rank adds about 200 random reads per query
+(not measured); (2) tie-heavy ground truth; (3) one dataset, one query sample of 200, one run; (4) the sign-code scan is O(N) and only the IVF/HNSW variants are sublinear; (5) PQ and HNSW were not tuned beyond the listed settings
+(no OPQ, no PQ with more sub-quantisers), and PQ on these clustered, near-duplicate vectors may be unusually weak; (6) the Lance IVF_FLAT Hamming index in the Rust crate was not part of this benchmark (FAISS was used).
+Literature check (search snippets): one-shot federated ridge from sufficient statistics (arXiv 2601.08216), exact unlearning for ridge heads (arXiv 2603.12977), Fed3R (random-feature recursive ridge) and federated HDC with differential privacy (arXiv 2411.01140)
+already exist, so the sum-only mechanism of idea 1 is not novel; this project only adds application evidence on fraud-style data.
