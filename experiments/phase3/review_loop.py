@@ -5,7 +5,7 @@ then revealed to that policy only), and the policy may update. Metric: illicit r
 Policies: static_ridge / static_gbm (never updated); ridge_online (sufficient statistics: add the reviewed rows' terms, class weights fixed at the initial balance; milliseconds per step); ridge_decay (the same with the old totals
 multiplied by 0.9 before each update); gbm_retrain (retrained after every step on steps 1-34 + all reviewed rows so far; validation-chosen configuration lr 0.05, 7 leaves, min leaf 200, L2 10, 300 rounds); random; oracle (ceiling).
 The reviewed rows are the top-scored ones, so the feedback labels are biased toward positives; class-balanced weights and the initial data keep the models anchored.
-Usage: B=200 python review_loop.py
+Usage: B=200 SEED=0 python review_loop.py (SEED sets the Fourier frequencies, the boosting seed and the random policy)
 """
 import os
 import time
@@ -17,6 +17,7 @@ from sklearn.ensemble import HistGradientBoostingClassifier
 from suffstat_pp import Fourier, load, solve, stats
 
 B = int(os.environ.get("B", "200"))
+SEED = int(os.environ.get("SEED", "0"))
 LAM = 1e-5
 SIGMA = 0.02
 
@@ -25,17 +26,17 @@ def main():
     t0 = time.perf_counter()
     Z, y, step, addr = load()
     known = step <= 34
-    fo = Fourier(Z.shape[1], 1024, SIGMA, 0)
+    fo = Fourier(Z.shape[1], 1024, SIGMA, SEED)
     F = fo(Z)
     p0 = y[known].mean()
     wrow = np.where(y == 1, 0.5 / p0, 0.5 / (1 - p0)).astype(np.float32)
     A0, b0 = stats(F[known], y[known], wrow[known])
     w_static = solve(A0, b0, LAM)
-    kw = dict(learning_rate=0.05, max_leaf_nodes=7, min_samples_leaf=200, l2_regularization=10.0, max_iter=300, early_stopping=False, class_weight="balanced", random_state=0)
+    kw = dict(learning_rate=0.05, max_leaf_nodes=7, min_samples_leaf=200, l2_regularization=10.0, max_iter=300, early_stopping=False, class_weight="balanced", random_state=SEED)
     gb_static = HistGradientBoostingClassifier(**kw).fit(Z[known], y[known])
     pol = {"static_ridge": None, "static_gbm": None, "ridge_online": (A0.copy(), b0.copy()), "ridge_decay": (A0.copy(), b0.copy()), "gbm_retrain": gb_static, "random": None, "oracle": None}
     hits = {k: [] for k in pol}
-    rng = np.random.default_rng(0)
+    rng = np.random.default_rng(SEED)
     rev_idx = {"gbm_retrain": []}
     t_ridge = t_gbm = 0.0
     for t in range(35, 50):

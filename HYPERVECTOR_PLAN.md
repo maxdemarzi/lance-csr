@@ -1555,3 +1555,7 @@ Still OPEN or only partly closed:
 6. Human-judged explanations (needs people); the hypervector bundle of neighbour embeddings on the dated graph; multi-seed confidence intervals for the review loop and the typology hunt.
 
 What I would do next with another day: take the plain-MLP-on-aggregated-neighbours recipe as the real baseline everywhere (it beat or tied every alternative on both real datasets); build the product story around the three things that survived (equal-bytes sign-code search, exact federated/unlearnable/streaming ridge, and graph-context features), not around accuracy or explainability; and get real bank data or a design partner before any further modelling.
+
+### Review loop over five seeds (`experiments/phase3/review_loop.py`, SEED env for the Fourier frequencies, the boosting seed and the random policy; same data and test steps, so the spread is model randomness only)
+Mean precision@200 over seeds 0-4 (per-seed values in the run logs): ridge with 0.9 decay 0.656 (0.653-0.664) | ridge online 0.652 (0.644-0.661) | static ridge 0.612 (0.607-0.619) | boosting retrained after every step 0.508 (0.496-0.520) | static boosting 0.466 (0.442-0.487) | random 0.076.
+The order is the same in every seed (ridge decay >= ridge online > static ridge > boosting retrained > static boosting), so the single-run caveat on the feedback-loop entry is retired for model randomness; the data split is still one temporal test window.
