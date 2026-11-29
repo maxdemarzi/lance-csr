@@ -1317,3 +1317,12 @@ Caveats: a first version measured the additive attribution from zero instead of 
 one seed; synthetic data; LightGBM untuned; median-replacement deletion is out of distribution; exactness holds only for the additive model, which is the less accurate one.
 Reading: an explanation that is exact and about 500x cheaper exists, but only for a model about 25% worse in AP, and its explanations transfer to boosting about as well as TreeSHAP's
 (0.59 vs 0.63). On this evidence explainability is a cost trade, not a faithfulness or accuracy win. TreeSHAP at 2.9 ms per account is not a blocker outside very tight latency budgets.
+
+### Elliptic++ actors: real Bitcoin wallet addresses (item 4, partly; 2026-11-28; internal use only, not redistributed)
+Data: Elliptic++ (git-disl/EllipticPP, Google Drive; licence not verified, so results stay internal; stored in the git-ignored `experiments/phase3/data/elliptic_pp`).
+Script `experiments/phase3/elliptic_pp_actors.py 512`, 3 seeds. Nodes are (address, time step) rows with their own 55 features; classes 1 (illicit) and 2 (licit) only: 367,472 rows, 7.8% illicit.
+Temporal split: train steps 1-29, validation 30-34, test 35-49 (121,805 rows, 114,345 of them new addresses). No neighbour features (the address graph has no time column).
+Test AP, all rows / new addresses only / oracle F1: boosting 0.466 (sd 0.007) / 0.450 / 0.452 | encoder + MLP head (D=512) 0.436 (sd 0.034) / 0.439 / 0.406 |
+encoder + logistic head 0.329 (sd 0.036) / 0.332 / 0.374.
+Reading: on real data the encoder with an MLP head reaches 94% of boosting's AP (97% on new addresses), but does not tie it: the gap of 0.03 is within about one sd of the encoder
+seeds on new addresses but boosting is ahead on all three seeds on all rows. Neighbour features were not tested. This is Bitcoin, not bank data, so item 4 (real bank-style data) stays open.
