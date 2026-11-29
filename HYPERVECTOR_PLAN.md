@@ -1523,3 +1523,11 @@ The mechanism is the published one-shot federated ridge / exact-unlearning appro
 Class-balanced ridge on random Fourier features (D=1024, lambda on validation AP), test AP by bandwidth: 0.02: 0.119 | 0.05: 0.131 | 0.1: 0.132 (sd 0.007) | 0.2: 0.132 | 0.35: 0.119. References on this task: tuned boosting 0.291, encoder + MLP head 0.275-0.280, product-kernel logistic head 0.246, stack 0.315.
 Reading: the sum-only ridge reaches under half of boosting's AP here, below even the earlier logistic head; the smooth-model advantage seen on Elliptic++ own features does not transfer to this class-imbalanced synthetic task (positives 1.2% of accounts).
 Likely contributors (untested): least-squares on +-1 targets with balanced weights is a poor objective at this imbalance versus the logistic or boosted losses, and AML positives are defined by graph patterns rather than smooth feature regions. The result is a single configuration sweep, not an exhaustive search.
+
+### Two-hop context on the dated actor graph (`experiments/phase3/elliptic_pp_dated_ridge.py`, `elliptic_pp_dated_2hop.py`; Elliptic++ actors; DROP_ABS_TIME=1; 3 seeds; internal use only)
+Inputs: 1-hop [own, mean-out, mean-in, log degrees] (155) and 2-hop [own, out, in, out-out, in-in, out-in, in-out, log degrees] (359) over the time-resolved same-step graph. Test AP:
+  plain MLP:   1-hop 0.793 (sd 0.008) | 2-hop 0.809 (sd 0.002)
+  tuned boosting: 0.722 (sd 0.010) | 0.763 (sd 0.010)
+  sum-only ridge on random Fourier features (bandwidth chosen on validation AP): 0.702-0.706 (bandwidths 0.005-0.01; 0.692-0.696 at 0.003 and 0.02) | 0.739 (bandwidth 0.005; sd 0.013; 0.723 at 0.01, 0.731 at 0.003, 0.699 at 0.02)
+Reading: a second hop helps every model (+0.016 MLP, +0.041 boosting, +0.033 ridge) and the ranking MLP > boosting > ridge is unchanged at both depths, so with graph context the sum-only ridge does NOT keep the own-features advantage it had over boosting (0.606 vs 0.48).
+The best result of the whole project on real data remains a plain MLP on neighbour-aggregated features (0.809); the hypervector-style pieces (sum-only ridge, bundled neighbour embeddings) are close but not ahead.
