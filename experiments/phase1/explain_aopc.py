@@ -63,6 +63,7 @@ def main(name="Abt-Buy", n_pairs=150):
 
     methods = ["hdc_exact", "dense_occl", "idf_overlap", "random"]
     drops = {(m, s): [[] for _ in range(K)] for m in methods for s in ("hdc", "dense")}
+    orc = {"hdc": [[] for _ in range(K)], "dense": [[] for _ in range(K)]}
     for i, j in used:
         facts = sorted(lfacts[i])  # (role, token) facts of the query
         tokens = sorted({t for _, t in facts})
@@ -93,6 +94,17 @@ def main(name="Abt-Buy", n_pairs=150):
             sd = float(embed([txt])[0] @ right_emb[j]) if txt else 0.0
             return sh, sd
 
+        # greedy oracle per scorer: at each step delete the token whose removal lowers THAT scorer's score the most (an upper bound)
+        for sname, idx in (("hdc", 0), ("dense", 1)):
+            gone, base = [], (base_h if idx == 0 else base_d)
+            for k in range(1, K + 1):
+                rest = [t for t in tokens if t not in gone]
+                if not rest:
+                    orc[sname][k - 1].append(orc[sname][k - 2][-1] if k > 1 else 0.0)
+                    continue
+                best = min(rest, key=lambda t: score_after(set(gone) | {t})[idx])
+                gone.append(best)
+                orc[sname][k - 1].append(base - score_after(set(gone))[idx])
         for m in methods:
             ords = random_orders if m == "random" else [orders[m]]
             for k in range(1, K + 1):
@@ -107,11 +119,13 @@ def main(name="Abt-Buy", n_pairs=150):
     print("AOPC = mean score drop over k=1..5 (higher = the deleted tokens mattered more); 'x random' = AOPC divided by the random baseline's")
     for s in ("hdc", "dense"):
         rnd = np.mean([np.mean(drops[("random", s)][k]) for k in range(K)])
+        orc_a = np.mean([np.mean(orc[s][k]) for k in range(K)])
         print(f"\n  scored by the {s} model (base score drops, mean over pairs):")
         for m in methods:
             a = np.mean([np.mean(drops[(m, s)][k]) for k in range(K)])
             per_k = " ".join(f"{np.mean(drops[(m, s)][k]):.3f}" for k in range(K))
-            print(f"    {m:<12} AOPC {a:.4f}  ({a / rnd:4.1f}x random)   per k: {per_k}")
+            print(f"    {m:<12} AOPC {a:.4f}  ({a / rnd:4.1f}x random)   normalised (m-rand)/(oracle-rand) {(a - rnd) / (orc_a - rnd):.2f}   per k: {per_k}")
+        print(f"    {'greedy oracle':<12} AOPC {orc_a:.4f}  ({orc_a / rnd:4.1f}x random)   per k: " + " ".join(f"{np.mean(orc[s][k]):.3f}" for k in range(K)))
 
 
 if __name__ == "__main__":

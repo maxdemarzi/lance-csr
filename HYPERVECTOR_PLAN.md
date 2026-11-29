@@ -1279,3 +1279,12 @@ rank average 0.408 (0.288) | stack 0.420 (0.298).
 Reading: the control moves boosting by only +0.007, so the stack's +0.022 over the control (+0.029 over boosting) is mostly not the extra labels. Same
 direction and similar size as HI-Small (+0.016 over the control). Still synthetic data and one seed here, so treat the gain as small and unconfirmed;
 Elliptic (real) shows no gain.
+
+### Explanation test: greedy oracle and normalised AOPC (2026-11-28; Abt-Buy, seed 0, 150 pairs)
+`explain_aopc.py` now also computes, for each scorer, a greedy-oracle deletion order (at each step delete the token that lowers that scorer most; an
+upper bound for k <= 5) and the normalised AOPC (method - random) / (oracle - random). Un-normalised numbers are unchanged from the earlier seed-0 run.
+Scored by the hypervector model: hdc_exact 0.98, idf_overlap 0.92, dense_occl 0.68 (oracle AOPC 0.176).
+Scored by the dense model: dense_occl 0.94, hdc_exact 0.66, idf_overlap 0.65 (oracle AOPC 0.133).
+Reading: exact hypervector attribution is essentially the optimal deletion order under its own model (0.98), but only 0.66 of the way to the oracle under the
+dense model, level with the plain IDF-overlap baseline (0.65). Same conclusion as before, now with an upper bound: no faithfulness advantage over the lexical baseline.
+Human-judged explanations remain undone (needs people).
