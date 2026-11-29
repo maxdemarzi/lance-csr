@@ -1668,3 +1668,8 @@ Corrections to earlier statements: (a) 'smooth models beat tuned boosting' holds
 Still open: real bank-style transaction data; buyer demand (interviews); federation with cross-bank neighbour information; non-IID federated boosting vs ridge on the real data; a tabular foundation model on the aggregated features (not run); tuned GNN (not run); dup-count shortcut feature (not run); a privacy mechanism that keeps accuracy.
 
 What I would do next: treat boosting on neighbour + transaction-level aggregates as the baseline everywhere; build the product story on the equal-bytes sign-code search and exact deletion/streaming of the ridge, not on accuracy; get two or three conversations with fraud/AML practitioners before building more.
+
+### Single centrality features on own features (`experiments/phase3/cent_single.py`; Elliptic++ deduplicated, boosting, seed 0, config chosen by validation AP among 2; own alone test 0.388; noise about +-0.01)
+own + 2-hop out path count +0.074 (0.462) | reverse PageRank +0.065 (0.453) | PageRank +0.026 | 2-hop in paths +0.006 | triangles +0.003 | degree +0.002 (degree + hub flag +0.002) | egonet internal edges, reciprocity, hub flag 0.000 | clustering -0.006 | k-core -0.008 | neighbour degree -0.026 | egonet boundary edges -0.033.
+- Degree centrality alone does nothing for boosting. Downstream-looking measures (2-hop out paths, reverse PageRank) help most; neighbour degree and egonet boundary edges raise validation AP (0.77) but lower test AP, i.e. they fit validation-period structure that does not carry to later steps.
+- The full 13-feature bundle scored 0.302 (own+cent), below every single feature: the harm is a combination effect, not one bad feature. A follow-up with the helpful subset is in cent_combo.py.
