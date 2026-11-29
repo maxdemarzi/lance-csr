@@ -58,8 +58,15 @@ def main():
     cols = [c for c in pl.read_csv(os.path.join(DDIR, "wallets_features.csv"), n_rows=1).columns if c not in ("address", "Time step", "class")]
     block_idx = [i for i, c in enumerate(cols) if "block" in c.lower()]
     print(f"{len(cols)} features, {len(block_idx)} block-number columns removed in the 'no_block' run", flush=True)
-    run(Z, y, step, "all_55", t0)
-    run(np.delete(Z, block_idx, axis=1), y, step, "no_block", t0)
+    abs_idx = [i for i, c in enumerate(cols) if c in ("first_block_appeared_in", "last_block_appeared_in", "first_sent_block", "first_received_block")]
+    runs = os.environ.get("RUNS", "all_55,no_abs_time,no_block").split(",")
+    if "all_55" in runs:
+        run(Z, y, step, "all_55", t0)
+    if "no_abs_time" in runs:
+        print(f"removing only the {len(abs_idx)} absolute-time columns {[cols[i] for i in abs_idx]} (lifetimes and gaps between transactions kept)", flush=True)
+        run(np.delete(Z, abs_idx, axis=1), y, step, "no_abs_time", t0)
+    if "no_block" in runs:
+        run(np.delete(Z, block_idx, axis=1), y, step, "no_block", t0)
     print(f"total {time.perf_counter()-t0:.0f}s")
 
 

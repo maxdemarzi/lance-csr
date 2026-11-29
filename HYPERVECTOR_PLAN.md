@@ -1419,3 +1419,14 @@ Inputs: own features, mean of out-neighbour features, mean of in-neighbour featu
   ridge on Fourier features (sufficient statistics, best bandwidth 0.01, grid edge) 0.558 (sd 0.010)  [own only: 0.459]
 Reading: neighbour context is worth far more than any encoder choice tried this session (+0.29 AP for boosting, +0.31 for the MLP). The sum-only ridge gains much less (+0.10), and the plain MLP is the best model, as before.
 Not yet tested here: the hypervector-style context (bundling the neighbours' Fourier embeddings) instead of concatenating neighbour feature means, and the effect of the 20 time-identifying block columns.
+
+### Time-identifying columns on Elliptic++ actors (`experiments/phase3/elliptic_pp_noblock.py`, 3 seeds, own features only, test AP over all rows; internal use only)
+Of the 55 wallet features, 20 contain "block". Four are absolute time (first_block_appeared_in, last_block_appeared_in, first_sent_block, first_received_block); the other 16 are lifetimes and gaps between transactions (behavioural).
+Test AP, all 55 features / without the 4 absolute-time columns / without all 20 block columns:
+  boosting (fixed lr 0.1, 63 leaves, 300 rounds, untuned) 0.466 / 0.325 / 0.335
+  ridge on Fourier features (sufficient statistics, sigma 0.02) 0.459 / 0.606 / 0.592
+  plain MLP 0.494 / 0.602 / 0.589
+Reading: the absolute-time columns hurt the smooth models by about 0.14 and help the untuned boosting by about the same, so every earlier Elliptic++ comparison depended on which of these feature sets was used (the earlier statements
+'the encoder is 94% of boosting' and 'plain MLP beats boosting' were made on all 55 features). Without them the smooth models are far ahead of untuned boosting on the late test steps (0.60 vs 0.33).
+This is NOT yet a fair statement about boosting: its configuration was fixed and not tuned (see the tuning grid result below, if present). The novelty experiment's 'no_block' control removed the 16 behavioural columns as well as the 4
+absolute-time ones, so its conclusion needs that caveat (the time-trend correlation of -0.82 between step index and boosting AP is unaffected).

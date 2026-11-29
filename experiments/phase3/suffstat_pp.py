@@ -33,6 +33,9 @@ def load():
     cols = [x for x in f.columns if x not in ("address", "Time step", "class")]
     X = np.nan_to_num(f.select(cols).fill_null(0).to_numpy().astype(np.float64), nan=0.0, posinf=0.0, neginf=0.0)
     Z = np.clip(QuantileTransformer(n_quantiles=1000, output_distribution="normal", subsample=200000, random_state=0).fit_transform(np.log1p(np.abs(X))), -4, 4).astype(np.float32)
+    if os.environ.get("DROP_ABS_TIME") == "1":  # drop the four absolute-time columns (first/last block appeared in, first sent/received block)
+        drop = [i for i, c in enumerate(cols) if c in ("first_block_appeared_in", "last_block_appeared_in", "first_sent_block", "first_received_block")]
+        Z = np.delete(Z, drop, axis=1)
     return Z, y, step, addr
 
 
