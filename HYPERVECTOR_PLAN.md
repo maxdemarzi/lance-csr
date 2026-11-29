@@ -1409,3 +1409,13 @@ partial correlations controlling for step index fall to -0.30 (Hamming) and -0.1
 no abstention (0.442 / 0.431 and 0.442 / 0.410 vs 0.455). The domain classifier is degenerate for ranking within the test period (it separates every test row, so abstention keeps everything; its raw margin has partial correlation -0.51, one dataset, 15 steps).
 Verdict: the headline was an artefact of time-identifying features, not evidence that memory distance flags drift or errors. Boosting's own closeness to p = 0.5 is not a fair uncertainty measure for a rare-class ranking task (it removed the shifted positives and dropped AP to 0.02), so it is not a baseline worth beating.
 The hypervector Hamming memory and dense kNN behaved the same throughout (no hypervector advantage). Not retried with other drift signals.
+
+### Idea 5: graph context on Elliptic++ actors (`experiments/phase3/elliptic_pp_graph.py`; internal use only; 3 seeds; test AP over all rows, same temporal split)
+Graph: the address-address edge list has no time column, so two address-step rows are linked when the addresses are connected AND both have a row in the same time step (9,327,030 links; 51% of rows have an out-neighbour, 64% an in-neighbour).
+This is not guaranteed to be an interaction in that step, and the static edge list can carry information from later steps, so this is a leak-prone proxy for a time-resolved graph; the lift below should be treated as an upper estimate until reproduced with dated edges.
+Inputs: own features, mean of out-neighbour features, mean of in-neighbour features, log in/out degree (167 in all).
+  boosting 0.752 (sd 0.008)   [own features only: 0.466]
+  plain MLP 0.806 (sd 0.006)  [own only: 0.494]
+  ridge on Fourier features (sufficient statistics, best bandwidth 0.01, grid edge) 0.558 (sd 0.010)  [own only: 0.459]
+Reading: neighbour context is worth far more than any encoder choice tried this session (+0.29 AP for boosting, +0.31 for the MLP). The sum-only ridge gains much less (+0.10), and the plain MLP is the best model, as before.
+Not yet tested here: the hypervector-style context (bundling the neighbours' Fourier embeddings) instead of concatenating neighbour feature means, and the effect of the 20 time-identifying block columns.
