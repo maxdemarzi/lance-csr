@@ -1338,3 +1338,17 @@ helps: a plain MLP beats boosting on two of three seeds (and ties on the third) 
 the 'matches boosting' result for the encoder came from the MLP head, not from the hypervector encoding. An earlier two-seed reading in this session (learned beats frozen) was wrong; seed 2 reversed it.
 Caveats: three seeds, one temporal split, own features only, no hyperparameter search for any of the networks (learning rate, width, sigma), and the collapse may be an optimisation problem
 (learning rate for W) rather than a property of learned frequencies.
+
+### Additive model with pairwise terms and an EBM baseline (2026-11-28; `experiments/phase2/aml_additive_pairs.py`; AML HI-Small, seed 0, ONE seed, synthetic)
+Models on the 30 inputs: additive random-Fourier (add), add + 20 pairwise Fourier terms (add_pairs; the pairs are the interactions the EBM selected), Explainable Boosting Machine (interpret, 20 interactions),
+LightGBM (300 trees, 127 leaves) + TreeSHAP. Test AP: add 0.192 | add_pairs 0.208 | EBM 0.238 | LightGBM 0.257 (tuned scikit-learn boosting 0.291).
+Deletion test (300 true-positive test accounts, top-5 of 30 features deleted to the training median; normalised AOPC; a pair term's contribution is split equally between its two features):
+  scored by add:       add_exact 1.00, add_pairs_exact 0.80, ebm_exact 0.85, treeshap 0.56
+  scored by add_pairs: add_exact 0.85, add_pairs_exact 0.77, ebm_exact 0.79, treeshap 0.58
+  scored by ebm:       add_exact 0.83, add_pairs_exact 0.67, ebm_exact 0.93, treeshap 0.68
+  scored by gbm:       add_exact 0.59, add_pairs_exact 0.45, ebm_exact 0.59, treeshap 0.63
+Reading: pairwise terms add 0.016 AP to the additive model but it stays behind the EBM (0.238) and boosting; the EBM's exact attributions are the strongest of the exact methods and match or beat TreeSHAP
+under every additive scorer, and tie it-ish under the boosting scorer (0.59 vs 0.63). The pair-term attributions (equal split) are weaker than the plain additive ones, so adding pairs cost explanation
+quality. The EBM, not TreeSHAP, is the baseline an explainable hypervector model has to beat, and on this evidence it does not: it is both more accurate and at least as faithful.
+Correction: a first run of this script read the Fourier features in the wrong layout and produced meaningless deletion numbers for the two Fourier models (negative scores); fixed, rerun, and the old output kept
+untracked as aml_additive_pairs_v1_bad_layout.out. Caveats: one seed, synthetic data, median-replacement deletion is out of distribution, EBM and LightGBM are not tuned.
