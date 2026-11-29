@@ -8,12 +8,14 @@ license = "Apache-2.0"
 
 [features]
 # Persist an HvIndex in a Lance dataset (pulls in lance and arrow).
-lance = ["dep:lance", "dep:arrow-array", "dep:arrow-schema", "dep:futures"]
+lance = ["dep:lance", "dep:lance-index", "dep:lance-linalg", "dep:arrow-array", "dep:arrow-schema", "dep:futures"]
 # Also pull in the lance-csr Cypher engine for the graph demo example.
 graph = ["lance", "dep:lance-csr", "dep:serde_json", "dep:tokio"]
 
 [dependencies]
 lance = { version = "14.0.2", optional = true }
+lance-index = { version = "14.0.2", optional = true }
+lance-linalg = { version = "14.0.2", optional = true }
 arrow-array = { version = "58.0.0", optional = true }
 arrow-schema = { version = "58.0.0", optional = true }
 futures = { version = "0.3", optional = true }

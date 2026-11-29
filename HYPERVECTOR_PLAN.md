@@ -1288,3 +1288,14 @@ Scored by the dense model: dense_occl 0.94, hdc_exact 0.66, idf_overlap 0.65 (or
 Reading: exact hypervector attribution is essentially the optimal deletion order under its own model (0.98), but only 0.66 of the way to the oracle under the
 dense model, level with the plain IDF-overlap baseline (0.65). Same conclusion as before, now with an upper bound: no faithfulness advantage over the lexical baseline.
 Human-judged explanations remain undone (needs people).
+
+### LanceDB Hamming index integrated into the Rust crate (open item 7, remainder; 2026-11-28)
+`lance-csr-hv` (feature `lance`, lance 14.0.2): `save_complex` now also writes a `code` column (FixedSizeList<UInt8>, the same sign code as `binary`);
+`store::build_hamming_index(uri, partitions)` builds a Lance IVF_FLAT index with the Hamming metric on it; `store::hamming_candidates(uri, code, n, nprobes)`
+returns the nearest ids; `ComplexIndex::query_code_bytes` and `ComplexIndex::rerank(query, ids, k)` finish with the exact complex-cosine re-rank
+(tombstoned ids skipped). Old datasets have no `code` column: `build_hamming_index` returns an error asking for a re-save; `load_complex` is unaffected.
+Test `lance_hamming_index_first_stage_matches_in_memory_search` (2,000 synthetic records, D=256, 8 partitions, all probed, 100 candidates): the exact
+query record is always first, and top-10 agreement with the in-memory two-stage search is above 90%. 47 tests with `--features lance`, 40 default; clippy -D warnings clean.
+NOT done: no timing or scale test through this Rust path (the earlier Python test on 2,077,023 real vectors showed parity with a tuned brute-force scan at that
+scale, not a speed-up); Lance's IVF_RQ (RaBitQ) is not wired in; the dense `HvIndex` has no Lance-index path yet; edits made after the index is built are not
+reflected in it until it is rebuilt (tombstones are handled by rerank, new rows are not indexed).

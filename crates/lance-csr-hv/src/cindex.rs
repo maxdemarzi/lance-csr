@@ -208,6 +208,31 @@ impl ComplexIndex {
         self.center.as_deref()
     }
 
+    /// The query's sign code (same centring as the stored codes), as bytes in the layout of the stored `code` column.
+    pub fn query_code_bytes(&self, query: &CVec) -> Vec<u8> {
+        sign_code(query, self.center.as_deref())
+            .words
+            .iter()
+            .flat_map(|w| w.to_le_bytes())
+            .collect()
+    }
+
+    /// Exact complex-cosine re-rank of the given candidate ids (tombstoned or out-of-range ids are skipped), best `k`.
+    /// Use with a first stage that returns ids, such as a Lance Hamming index (`store::hamming_candidates`).
+    pub fn rerank(&self, query: &CVec, ids: &[usize], k: usize) -> Vec<CHit> {
+        assert_eq!(query.dim(), self.dim);
+        let mut hits: Vec<CHit> = ids
+            .iter()
+            .copied()
+            .filter(|&i| i < self.recs.len() && !self.deleted[i])
+            .map(|id| CHit { id, score: query.cosine(&self.recs[id]) })
+            .collect();
+        hits.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal).then(a.id.cmp(&b.id)));
+        hits.dedup_by_key(|h| h.id);
+        hits.truncate(k);
+        hits
+    }
+
     /// Hamming scan for `candidates`, exact complex-cosine re-rank, best `k`.
     /// With `candidates >= len()` this equals an exact scan.
     pub fn search(&self, query: &CVec, candidates: usize, k: usize) -> Vec<CHit> {

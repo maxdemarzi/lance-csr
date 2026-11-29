@@ -173,6 +173,12 @@ fn complex_schema(dim: usize) -> Arc<Schema> {
             false,
         ),
         Field::new("deleted", DataType::Boolean, false),
+        // the same sign code as `binary`, as a uint8 vector so Lance can build a Hamming IVF_FLAT index on it
+        Field::new(
+            "code",
+            DataType::FixedSizeList(Arc::new(Field::new("item", DataType::UInt8, false)), (2 * dim / 8) as i32),
+            false,
+        ),
     ]))
 }
 
@@ -235,6 +241,12 @@ async fn write_range_complex(index: &ComplexIndex, uri: &str, from: usize, mode:
                     bytes.iter().map(|v| v.as_slice()),
                 )?),
                 Arc::new(arrow_array::BooleanArray::from(index.deleted_flags()[start..end].to_vec())),
+                Arc::new(FixedSizeListArray::try_new(
+                    Arc::new(Field::new("item", DataType::UInt8, false)),
+                    (2 * dim / 8) as i32,
+                    Arc::new(arrow_array::UInt8Array::from(bytes.concat())),
+                    None,
+                )?),
             ],
         )?));
         start = end;
@@ -249,6 +261,41 @@ async fn write_range_complex(index: &ComplexIndex, uri: &str, from: usize, mode:
     )
     .await?;
     Ok(())
+}
+
+/// Build a Lance IVF_FLAT index with the Hamming metric on the `code` column of a dataset written by `save_complex`.
+/// Datasets written before this column existed have no `code` and return an error (re-save them).
+pub async fn build_hamming_index(uri: &str, num_partitions: usize) -> Res<()> {
+    use lance::index::vector::VectorIndexParams;
+    use lance::index::DatasetIndexExt;
+    use lance_index::IndexType;
+    use lance_linalg::distance::DistanceType;
+    let mut ds = Dataset::open(uri).await?;
+    if ds.schema().field("code").is_none() {
+        return Err("dataset has no `code` column; save it again with save_complex".into());
+    }
+    let params = VectorIndexParams::ivf_flat(num_partitions, DistanceType::Hamming);
+    ds.create_index(&["code"], IndexType::Vector, None, &params, true).await?;
+    Ok(())
+}
+
+/// First stage through the Lance Hamming index: ids of the `n` rows whose sign code is nearest the query code
+/// (`ComplexIndex::query_code_bytes`), probing `nprobes` partitions. Pass the ids to `ComplexIndex::rerank`.
+/// Tombstoned rows are not filtered here (rerank skips them), so ask for a few more than needed after removals.
+pub async fn hamming_candidates(uri: &str, query_code: &[u8], n: usize, nprobes: usize) -> Res<Vec<usize>> {
+    use lance_linalg::distance::DistanceType;
+    let ds = Dataset::open(uri).await?;
+    let q = arrow_array::UInt8Array::from(query_code.to_vec());
+    let mut sc = ds.scan();
+    sc.nearest("code", &q, n)?.distance_metric(DistanceType::Hamming).nprobes(nprobes);
+    sc.project(&["id"])?;
+    let batches: Vec<RecordBatch> = sc.try_into_stream().await?.try_collect().await?;
+    let mut ids = Vec::new();
+    for b in &batches {
+        let col = b.column_by_name("id").ok_or("missing id column")?;
+        ids.extend(col.as_primitive::<arrow_array::types::UInt64Type>().values().iter().map(|&v| v as usize));
+    }
+    Ok(ids)
 }
 
 /// Read a [`ComplexIndex`] back from `uri`, ordered by id.
@@ -391,6 +438,43 @@ mod tests {
         assert_eq!(idx.search(&q, 60, 5), back.search(&q, 60, 5));
         assert!(back.search(&rec(50), 60, 60).iter().all(|h| h.id != 50));
         assert_eq!(back.compact().len(), 58);
+    }
+
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn lance_hamming_index_first_stage_matches_in_memory_search() {
+        use crate::fit_center;
+        let dim = 256;
+        let fpe = Fpe::new(dim, 5, 0.8);
+        let rec = |i: usize| {
+            let x = (i as f32) * 0.004 - 4.0;
+            fpe.joint([("a", x), ("b", (x * 1.7).sin()), ("c", (x * 0.3).cos())])
+        };
+        let all: Vec<_> = (0..2000).map(rec).collect();
+        let mut idx = ComplexIndex::new_centered(dim, fit_center(&all));
+        for r in &all {
+            idx.add(r.clone());
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let uri = dir.path().join("h.lance");
+        let uri = uri.to_str().unwrap();
+        save_complex(&idx, uri).await.unwrap();
+        build_hamming_index(uri, 8).await.unwrap();
+        let (mut agree, mut total) = (0usize, 0usize);
+        for qi in (0..2000).step_by(97) {
+            let q = rec(qi);
+            let ids = hamming_candidates(uri, &idx.query_code_bytes(&q), 100, 8).await.unwrap();
+            assert!(!ids.is_empty());
+            let lance_hits = idx.rerank(&q, &ids, 10);
+            let mem_hits = idx.search(&q, 100, 10);
+            // the exact copy of the query is always found
+            assert_eq!(lance_hits[0].id, qi);
+            let m: std::collections::HashSet<_> = mem_hits.iter().map(|h| h.id).collect();
+            agree += lance_hits.iter().filter(|h| m.contains(&h.id)).count();
+            total += mem_hits.len();
+        }
+        // probing every partition with the same candidate budget should reproduce the brute-force Hamming candidates closely
+        assert!(agree as f32 / total as f32 > 0.9, "overlap {agree}/{total}");
     }
 
     #[tokio::test(flavor = "multi_thread")]
