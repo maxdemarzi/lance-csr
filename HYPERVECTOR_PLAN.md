@@ -1459,3 +1459,13 @@ Inputs: own features only / + log same-step degrees only / + neighbour means ove
   boosting:  0.480 / 0.513 / 0.522 / 0.731
 Reading: degree information and random same-step neighbours explain only a small part of the lift (placebo recovers about 26% of the MLP's gain and 17% of boosting's); the real neighbours add 0.13 (MLP) and 0.21 (boosting) beyond the placebo, so most of the graph-context lift is neighbour information, not an artefact of same-step presence or degree.
 What this does NOT rule out: the edge list has no dates, so a real link could encode information from steps after the row's own step (a leak a dated graph would remove); the placebo cannot test that. Treat 0.78 / 0.73 as an upper estimate of time-resolved graph performance.
+
+### Robustness of the equal-bytes result across vector families (`experiments/phase3/ann_families.py`; 200 random queries each; one run; internal use only)
+At d/8 bytes per vector (one bit per dimension for sign codes; d/8 sub-quantisers of 8 bits for PQ), overlap@10 with the exact cosine top-10 after exact re-ranking of the top-200 candidates (sign codes: exact Hamming scan; PQ/OPQ: IVF1024, nprobe 32, trained on 100k vectors):
+  Fourier features of AML HI-Small accounts (515,088 x 512 dims, 64 B): sign 0.914 | IVF-PQ 0.735 | OPQ + IVF-PQ 0.742 | float HNSW (ef 200) 0.877
+  dense Gaussian random projection of the same accounts (515,088 x 512, 64 B): sign 0.782 | PQ 0.612 | OPQ 0.680 | HNSW 0.813
+  hidden activations of an MLP trained on Elliptic++ actors (367,472 x 256, 32 B): sign 0.875 | PQ 0.752 | OPQ 0.737 | HNSW 0.826
+Reading: at equal bytes the sign codes beat PQ and OPQ in all three families (by 0.12-0.18), so the advantage is not specific to Fourier / hypervector vectors; versus float HNSW (about 2 KB per vector) the sign codes win in two of three families and lose slightly (0.782 vs 0.813) on the random projection.
+The IVF-PQ at 515k here (0.735) is stronger than in the earlier HI-Medium run (0.57-0.69, larger candidate set not applied there), so PQ settings matter; PQ was not tuned beyond OPQ and nprobe 32.
+Caveats: the data have many near-duplicate vectors (ground truth partly arbitrary among ties), only 1 bit per dimension was tested (no larger budgets such as 2-4 bits per dimension, where PQ and Extended RaBitQ normally pull ahead), the full float vectors are needed for re-ranking and were held in RAM,
+the sign-code scan here is brute force (the earlier benchmark shows the binary IVF variant is sublinear), and none of this used the Rust crate or the Lance index.
