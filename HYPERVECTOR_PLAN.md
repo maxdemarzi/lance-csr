@@ -1492,3 +1492,12 @@ Dated links: for every transaction t at step s (txs_features.csv gives the step)
 Test AP: plain MLP 0.793 (sd 0.008), tuned boosting 0.722 (sd 0.010). For comparison: own features only 0.602 / 0.480; placebo random neighbours 0.648 / 0.522; undated same-step links 0.779 / 0.731.
 Reading: the graph-context lift (+0.19 MLP, +0.24 boosting over own features) survives a strictly time-resolved graph, so the undated-edge leak did not drive it; the earlier caveat is retired. Graph context remains the largest effect measured in this project.
 Still true: the MLP leads boosting; the hypervector bundle of neighbour embeddings and the sum-only ridge did not beat plain feature concatenation with an MLP on this graph. Not yet run on the dated graph: the ridge and the bundled-embedding form.
+
+### Robustness of 'smooth models beat tuned boosting' across temporal cuts (`experiments/phase3/elliptic_pp_splits.py`; Elliptic++ actors; own features, absolute-time columns dropped; 3 seeds for ridge, MLP and boosting; internal use only)
+Cuts: train <= a, validation a+1..a+5, test >= a+6. Boosting configuration chosen among 3 configurations by validation AP. Test AP:
+  a=19 (test >= 25, 10.0% illicit): ridge 0.369 (sd 0.003) | MLP 0.370 (sd 0.014) | tuned boosting 0.298
+  a=24 (test >= 30, 8.2%):          ridge 0.590 (sd 0.006) | MLP 0.559 (sd 0.029) | tuned boosting 0.435
+  a=29 (test >= 35, 7.1%):          ridge 0.606 (sd 0.011) | MLP 0.602 (sd 0.010) | tuned boosting 0.480 (sd 0.007)
+  a=34 (test >= 40, 5.7%):          ridge 0.428 (sd 0.008) | MLP 0.433 (sd 0.014) | tuned boosting 0.330 (sd 0.011)
+Reading: at every cut the sum-only ridge and the plain MLP beat boosting by 0.07 to 0.16 AP, so the own-features advantage is not an artefact of one split; ridge and MLP are about level (ridge ahead at a=24 and a=29, MLP marginally at a=19 and a=34).
+Caveats: one dataset, features chosen after seeing that absolute-time columns hurt smooth models, boosting selection from only 3 configurations here (a wider random search follows if present below), and the graph-context setting reverses the ridge's position (MLP > boosting > ridge).
