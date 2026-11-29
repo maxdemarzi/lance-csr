@@ -1485,3 +1485,10 @@ Reading: feeding reviewed labels back improves both model types (ridge +0.04 to 
 plus a 2,049-dimension solve per step at scoring time (not separately timed); boosting retraining took 52 s over the run.
 Caveats: one run, no seeds or confidence intervals, per-step hit counts vary a lot (e.g. step 47: 10 to 16 hits out of 200); own features only; reviewed rows are biased toward the top scores; the boosting configuration was chosen once on validation and not re-tuned after updates; the ranking depends on the same Elliptic++ own-features setting where smooth models were already ahead statically.
 So the feedback loop adds a modest, consistent gain for both and does not change the model ranking; the cost advantage of the ridge update is real but small in absolute terms at this scale.
+
+### Time-resolved actor graph removes the undated-edge caveat (`experiments/phase3/elliptic_pp_dated_graph.py`; Elliptic++ actors; own + neighbour features + degrees, DROP_ABS_TIME=1; 3 seeds; internal use only)
+Dated links: for every transaction t at step s (txs_features.csv gives the step), each input address of t links to each output address of t at step s (AddrTx and TxAddr edge lists, 202,608 transactions with at most 2,500 input x output pairs;
+1,785,736 address links; 6,176,596 links between rows of the same step; 48% of rows have an out-neighbour, 44% an in-neighbour). No link uses another step's information.
+Test AP: plain MLP 0.793 (sd 0.008), tuned boosting 0.722 (sd 0.010). For comparison: own features only 0.602 / 0.480; placebo random neighbours 0.648 / 0.522; undated same-step links 0.779 / 0.731.
+Reading: the graph-context lift (+0.19 MLP, +0.24 boosting over own features) survives a strictly time-resolved graph, so the undated-edge leak did not drive it; the earlier caveat is retired. Graph context remains the largest effect measured in this project.
+Still true: the MLP leads boosting; the hypervector bundle of neighbour embeddings and the sum-only ridge did not beat plain feature concatenation with an MLP on this graph. Not yet run on the dated graph: the ridge and the bundled-embedding form.
