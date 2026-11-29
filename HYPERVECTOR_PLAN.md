@@ -1437,3 +1437,12 @@ Without the 4 absolute-time columns: fixed config 0.292; chosen by validation (l
 Updated comparison on the late test steps (own features): ridge on Fourier features without absolute time 0.606 (sd 0.011, lambda chosen on validation) and plain MLP 0.602 vs tuned boosting 0.479-0.506 whichever feature set. The smooth models are ahead by about 0.10-0.12 AP;
 heavy regularisation helps boosting a lot (0.29 -> 0.48) but not enough. Caveats: one dataset, one temporal split, only 8 boosting configurations (no feature subsampling, no depth sweep beyond leaves), boosting one seed per config, and the smooth models' bandwidth and lambda were also
 chosen on a validation window one step after training. This is the first measured accuracy advantage over tuned boosting in the project, on real data, but it is specific to a strong temporal shift where boosting fits the training period too closely.
+
+### Graph context on Elliptic++ actors, cleaned features and tuned boosting (`elliptic_pp_graph.py`, `elliptic_pp_graph_kme.py`; DROP_ABS_TIME=1, 155 inputs; 3 seeds; internal use only)
+Same-step linking as above (undated edges; leak-prone proxy). Boosting uses the validation-chosen configuration of elliptic_pp_boost_tune.py (lr 0.05, 7 leaves, min leaf 200, L2 10, 300 rounds).
+Concatenated neighbour feature means ([own, mean-out, mean-in, degrees]), test AP: plain MLP 0.779 (sd 0.009) | boosting 0.731 (sd 0.012) | ridge on Fourier features 0.694 (sd 0.009; best bandwidth 0.01 is the grid edge).
+(All 55 features, untuned boosting, earlier run: MLP 0.806, boosting 0.752, ridge 0.558.)
+Hypervector-style context (bundle the neighbours' Fourier embeddings, D=256 complex, sigma 0.02; the only bandwidth finished before I stopped the run, the slow MLP made it about 20 minutes per bandwidth): ridge 0.654 (sd 0.009), MLP 0.739 (sd 0.007),
+i.e. WORSE than concatenating the neighbour feature means (0.694 / 0.779). Bandwidths 0.05 and 0.1 were not run.
+Reading: with graph context the ranking is MLP > boosting > ridge, the reverse of the own-features-only result (ridge 0.606 vs tuned boosting 0.48). The sum-only ridge's advantage over tuned boosting is therefore specific to the own-features setting;
+the hypervector bundle did not beat plain feature concatenation on this graph. Caveats: undated edges, two bandwidths untested for the bundle, MLP and boosting not tuned beyond the grid above.
