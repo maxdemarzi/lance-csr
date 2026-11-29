@@ -1635,3 +1635,8 @@ Ablation (boosting, base + group): +graph 0.321, +time 0.359, +amount 0.290, +mi
 ### AML: is the structural lift just the currency-count feature? (boosting, 3 seeds)
 base 0.288 | base + all 32 S features 0.416 | base + S without the two currency-count features 0.376 (sd 0.002).
 The currency-count features explain only about 0.04 of the 0.13 lift; about 0.09 survives without them. This corrects my earlier remark that the lift was probably a generator artefact: a part (0.04) is attributable to a feature that likely reflects the generator's currency-conversion laundering pattern, but timing, concentration and graph features still give +0.09 on their own. Still synthetic data; no claim about real banks.
+
+### Can the sum-only ridge close the gap to boosting with graph features? (`experiments/phase3/ridge_graph.py`; Elliptic++ deduplicated, inputs own+nb+tx = 521; one run, test AP steps >= 35)
+Fourier ridge D=1024 0.579 | D=4096 0.610 | tree-leaf + Fourier hybrid (100 trees x 8 leaves, 2,849 features) 0.622 | the 100-tree model alone 0.689 | MLP 0.632 | tuned boosting 0.723.
+- Graph features lift the ridge from 0.445 (own+nb) to 0.61-0.62, but it stays about 0.10 below tuned boosting. The hybrid did not close the gap (0.622, below its own tree model 0.689): ridge on fixed leaves loses the trees' interactions and its penalty was chosen on validation, where this split is much easier (val AP 0.94-0.96 vs test 0.58-0.62; the validation steps 30-34 are not representative of the later test steps, so validation-chosen penalties are weak here).
+- Conclusion: the 'accuracy is lower than boosting' objection to the sum-only ridge stands on real data, with or without graph features.
