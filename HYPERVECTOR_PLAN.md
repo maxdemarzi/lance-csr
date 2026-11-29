@@ -1327,3 +1327,14 @@ encoder + logistic head 0.329 (sd 0.036) / 0.332 / 0.374.
 Per-seed AP (all rows), boosting vs encoder + MLP: seed 0 0.456 vs 0.417, seed 1 0.467 vs 0.484 (encoder ahead), seed 2 0.474 vs 0.408.
 Reading: on real data the encoder with an MLP head reaches 94% of boosting's AP (98% on new addresses) and is about one encoder sd (0.034) behind on average; it won one of three seeds,
 so this is close to a tie with boosting steadier (sd 0.007). Three seeds, one split. Neighbour features were not tested. This is Bitcoin, not bank data, so item 4 (real bank-style data) stays open.
+
+### Learned Fourier frequencies on Elliptic++ actors (2026-11-28; `experiments/phase3/elliptic_pp_learned.py 512`, 3 seeds; internal use only)
+Same data, split and training subsample as `elliptic_pp_actors.py`; all networks trained identically (Adam, weighted BCE, up to 30 epochs, epoch picked on validation AP, MLP head 256 hidden).
+Test AP, all rows / new addresses: boosting 0.466 (sd 0.007) / 0.450 | frozen random Fourier layer + MLP 0.436 (0.022) / 0.439 | learned frequencies + phase offsets + MLP 0.396 (0.096) / 0.397 |
+plain MLP on the rank-normal features, no Fourier layer 0.494 (0.027) / 0.496.
+Per seed (all rows): boosting 0.456 / 0.467 / 0.474; frozen 0.408 / 0.462 / 0.439; learned 0.458 / 0.470 / 0.261; plain MLP 0.487 / 0.465 / 0.530.
+Reading: learning the frequencies is unstable (seed 2 collapsed to 0.261 while seeds 0 and 1 reached 0.458 and 0.470), so it does not reliably beat the frozen layer. The Fourier layer is not what
+helps: a plain MLP beats boosting on two of three seeds (and ties on the third) and beats both Fourier variants on every seed except one tie. On this real dataset the best model is an ordinary neural network, so
+the 'matches boosting' result for the encoder came from the MLP head, not from the hypervector encoding. An earlier two-seed reading in this session (learned beats frozen) was wrong; seed 2 reversed it.
+Caveats: three seeds, one temporal split, own features only, no hyperparameter search for any of the networks (learning rate, width, sigma), and the collapse may be an optimisation problem
+(learning rate for W) rather than a property of learned frequencies.
