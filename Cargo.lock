@@ -3999,6 +3999,8 @@ dependencies = [
  "futures",
  "lance",
  "lance-csr",
+ "lance-index",
+ "lance-linalg",
  "serde_json",
  "tempfile",
  "tokio",

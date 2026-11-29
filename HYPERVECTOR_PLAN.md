@@ -1571,3 +1571,8 @@ Encoding and indexing 87.2 s; `save_complex` 7.3 s; `build_hamming_index` 15.1 s
 Lance IVF_FLAT Hamming with 200 candidates: nprobes 4: 5.9 ms, overlap@10 0.863 | nprobes 16: 7.9 ms, 0.988 | nprobes 64: 15.9 ms, 0.999 (recall@1 1.00 throughout).
 Scaling from 300,000 to 2,000,000 records: the brute-force Hamming scan grew from 9.9 to 60.4 ms (6.1x) while Lance at nprobes 16 grew from 6.6 to 7.9 ms (1.2x), so at 2 million records the Lance first stage is about 7.6x faster than the in-memory scan at overlap@10 0.988,
 and about 220x faster than the exact scan. Same caveats as the 300,000-record entry (synthetic independent features, easy planted queries, the dataset is reopened on every call, no tuning). The Rust / Lance path is now measured at the same 2-million scale as the Python benchmarks.
+
+### Sign codes at 1 and 2 bits per dimension vs PQ at 64 and 128 bytes (`experiments/phase3/ann_2bit.py`; AML HI-Small Fourier vectors, 515,088 x 512 dims; 200 queries; one run; top-200 re-ranked exactly; the OPQ-128 training had not finished when this was written)
+Overlap@10 with the exact cosine top-10: sign codes 1 bit/dim (64 B, Hamming scan) 0.918 | sign codes 2 bits/dim (128 B) 0.947 | IVF-PQ 64 B 0.718 | IVF-PQ 128 B 0.750.
+Reading: doubling the byte budget lifts PQ by only 0.03 and sign codes by 0.03, so the 0.2 gap in favour of sign codes persists at 128 B; the caveat that PQ and Extended RaBitQ catch up at higher bit rates was tested up to 2 bits per dimension and did not materialise on these vectors.
+Caveats: one vector family here (Fourier features), tie-heavy ground truth, the 2-bit code is my own simple construction (sign plus a magnitude bit, not an optimised multi-bit RaBitQ), PQ was not tuned beyond nprobe 32.
