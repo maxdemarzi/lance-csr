@@ -26,7 +26,15 @@ VARIANTS = {
     "own+nb+cent": ["own", "nb", "cent"],
     "own+nb+tx": ["own", "nb", "tx"],
     "all": ["own", "nb", "cent", "tx", "lag"],
+    # second feature set (ellpp_graphfeat2.py): neighbour labels from the past, two-level transaction scores, pass-through chains
+    "own+nb+nlab": ["own", "nb", "nlab"],
+    "own+nb+txs": ["own", "nb", "txs"],
+    "own+nb+txsfc": ["own", "nb", "txsfc"],
+    "own+nb+chain": ["own", "nb", "chain"],
+    "own+nb+cent+chain": ["own", "nb", "cent", "chain"],
+    "everything": ["own", "nb", "cent", "tx", "lag", "nlab", "txsfc", "chain"],
 }
+G2_KEYS = {"nlab", "txs", "txsfc", "chain"}
 LAMS = [1e-8, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1]
 
 
@@ -40,7 +48,8 @@ def main():
     print(f"{len(y):,} labelled distinct rows; train {tr.sum():,} ({y[tr].mean():.3f} illicit), val {va.sum():,}, test {te.sum():,} ({y[te].mean():.3f}); test rows with a new address {new.sum():,}", flush=True)
     todo = os.environ.get("VARIANTS", ",".join(VARIANTS)).split(",")
     for name in todo:
-        G = np.hstack([g[k] for k in VARIANTS[name]]).astype(np.float32)
+        g2 = np.load(CACHE.replace("groups.npz", "groups2.npz")) if any(k in G2_KEYS for k in VARIANTS[name]) else None
+        G = np.hstack([(g2[k] if k in G2_KEYS else g[k]) for k in VARIANTS[name]]).astype(np.float32)
         mlp, mlp_new, gbm, gbm_new = [], [], [], []
         for seed in range(3):
             rng = np.random.default_rng(seed)

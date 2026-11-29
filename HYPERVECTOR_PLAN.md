@@ -1584,3 +1584,39 @@ Completed run (the OPQ-128 training finished after the entry above was written):
 `wallets_features.csv` has 1,268,260 rows but only 920,691 distinct (address, time step) keys; among the labelled rows (class 1 or 2) 367,472 rows cover 291,419 keys, 46,608 keys repeat (122,661 rows, up to 393 copies of one key, median 2, 99th percentile 14), and the repeated rows are identical in the features checked.
 Illicit share among rows in repeated keys is 19.0% vs 7.8% over all labelled rows, so heavily repeated actors are disproportionately illicit. The split is by time step, so train and test never share a copy: there is no label leak. But every earlier row-level AP weights an actor by its number of copies (up to 393),
 and the dated-graph joins multiplied links across copies. Absolute Elliptic++ APs in this file are therefore not comparable to a per-actor evaluation; whether the model rankings survive deduplication is tested in the entries below (rows deduplicated by (address, step), first copy kept).
+
+## Second session, results so far (internal-use datasets; nothing here is published)
+
+### Elliptic++ graph-feature ablation on deduplicated rows (291,419 labelled distinct rows; train <=29, val 30-34, test >=35; test AP, mean over 3 seeds)
+| inputs | n | MLP | boosting | ridge |
+|---|---|---|---|---|
+| own | 51 | 0.455 | 0.388 | 0.424 |
+| own+nb (neighbour means) | 157 | 0.593 | 0.628 | 0.445 |
+| own+cent (centralities) | 64 | 0.540 | 0.302 | - |
+| own+tx (transaction-level aggregates) | 415 | 0.629 | 0.717 | - |
+| own+lag (address history) | 105 | 0.476 | 0.396 | - |
+| own+nb+cent | 170 | 0.553 | 0.651 | - |
+| own+nb+tx | 521 | 0.632 | 0.723 | - |
+| all | 588 | 0.653 | 0.722 | - |
+
+Findings:
+- Dedup shrank every number (earlier row-level figures were inflated by duplicate rows) but graph context is still the biggest lever: own -> own+nb is +0.14 (MLP) / +0.24 (boosting).
+- **Boosting now beats the MLP once graph context is present** (0.628 vs 0.593, 0.723 vs 0.632). The earlier "smooth models beat boosting" result holds only for own features (MLP 0.455 > ridge 0.424 > boosting 0.388) and is the narrow case. Honest reversal of the earlier graph-context ranking (MLP 0.793 vs boosting 0.722 was before dedup).
+- Centralities (PageRank, k-core, triangles, egonet, 2-hop counts...) are a mixed bag: they help the MLP (+0.085 on own) but HURT boosting on own (0.388 -> 0.302, probably overfits to degree-like proxies that shift over time), and add only +0.02 on top of neighbour means for boosting and -0.04 for the MLP. Centrality is not the useful graph signal; neighbour feature aggregation and the transaction-level features are.
+- Transaction-level aggregates (the features of the transactions an address takes part in) are the largest single group (boosting 0.717).
+- Address-history lags add almost nothing (+0.01-0.02). The ridge gains little from neighbours (0.424 -> 0.445), so the sum-only ridge is no longer competitive with graph features; its niche stays federation/unlearning, not accuracy.
+- 'New address' AP is within 0.005 of overall AP, so almost all test rows are new addresses (94,199 of 97,756): address memorisation is not driving anything.
+
+### Directed GraphSAGE on the dated graph (own features + log degrees, 3 seeds, epoch by validation AP)
+2 layers 0.450 (sd 0.042), 3 layers 0.493 (sd 0.010). Best epoch was always the last (59 of 60): undertrained, full-batch with a 1e-3 learning rate, and a large validation-to-test gap (val AP 0.80-0.86 vs test 0.40-0.50, a temporal shift). Even so it is well below boosting on own+nb (0.628). A learned GNN did NOT beat hand-aggregated neighbour features + boosting here; caveat: not tuned (no longer schedule, no mini-batching), so this is "untuned GNN does not beat features + boosting", not a bound.
+
+### AMLworld HI-Small accounts: structural / temporal / concentration features (3 seeds; boosting on base reference 0.288)
+| inputs | boosting | MLP |
+|---|---|---|
+| base (own + neighbour means) | 0.288 | 0.231 |
+| base+S (32 account features) | 0.416 | 0.382 |
+| own+S | 0.392 | 0.363 |
+| base+S+nbS | 0.462 | 0.400 |
+Ablation (boosting, base + group): +graph 0.321, +time 0.359, +amount 0.290, +mix 0.395, all 0.416. Permutation importance (seed 0): out_ncur 0.091 (number of currencies sent), ego_boundary 0.035, in_ncur 0.029, core 0.029, ego_in 0.018.
+- Lift is real across 3 seeds (+0.13 boosting, +0.15 MLP) and graph-centrality-type features contribute about +0.03, time about +0.07, concentration/mix about +0.11.
+- CAVEAT (important): the largest single feature is the number of distinct currencies an account sends in. AMLworld is a synthetic generator whose laundering patterns involve currency conversion, so this is very likely a generator artefact and will not transfer to real bank data. Treat the AML lift as "the synthetic task is solvable with simple behavioural counts", not as evidence about real AML.

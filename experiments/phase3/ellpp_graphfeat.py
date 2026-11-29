@@ -158,6 +158,12 @@ def build():
     gap[has] = step[has] - step[prev_rid[has]]
     lag = np.hstack([prevZ, has[:, None].astype(np.float32), np.log1p(gap)[:, None], np.log1p(cnt)[:, None]]).astype(np.float32)
 
+    sparse.save_npz(os.path.join(CACHE, "A.npz"), A.tocsr())
+    np.save(os.path.join(CACHE, "Zall.npy"), Z)
+    np.savez(os.path.join(CACHE, "graph_meta.npz"), lab=lab, y=y, step=step, addr=addr)
+    if os.environ.get("SKIP_GROUPS") == "1":
+        print(f"saved the graph (A.npz, Zall.npy, graph_meta.npz); groups.npz left untouched ({time.perf_counter()-t0:.0f}s)", flush=True)
+        return
     own = Z[lab]
     np.savez(os.path.join(CACHE, "groups.npz"), own=own, nb=nb[lab], cent=cent[lab], tx=tx, lag=lag[lab], y=y[lab], step=step[lab], addr=addr[lab])
     print(f"saved groups for {len(lab):,} labelled rows: own {own.shape[1]}, nb {nb.shape[1]}, cent {cent.shape[1]}, tx {tx.shape[1]}, lag {lag.shape[1]} ({time.perf_counter()-t0:.0f}s)", flush=True)
