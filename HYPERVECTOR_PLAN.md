@@ -1577,3 +1577,10 @@ Overlap@10 with the exact cosine top-10: sign codes 1 bit/dim (64 B, Hamming sca
 Reading: doubling the byte budget lifts PQ by only 0.03 and sign codes by 0.03, so the 0.2 gap in favour of sign codes persists at 128 B; the caveat that PQ and Extended RaBitQ catch up at higher bit rates was tested up to 2 bits per dimension and did not materialise on these vectors.
 Caveats: one vector family here (Fourier features), tie-heavy ground truth, the 2-bit code is my own simple construction (sign plus a magnitude bit, not an optimised multi-bit RaBitQ), PQ was not tuned beyond nprobe 32.
 Completed run (the OPQ-128 training finished after the entry above was written): OPQ + IVF-PQ 128 B overlap@10 0.777 (vs 2-bit sign codes 0.947 and IVF-PQ 128 B 0.750), so the gap to sign codes at 128 B is 0.17-0.20 for both PQ variants.
+
+## Second six-hour autonomous session (starts 2026-11-29 about 03:30): richer graph features on Elliptic++ and related ideas
+
+### Data finding: Elliptic++ actor rows are not unique (found while building the full-graph features; affects every earlier Elliptic++ row-level number)
+`wallets_features.csv` has 1,268,260 rows but only 920,691 distinct (address, time step) keys; among the labelled rows (class 1 or 2) 367,472 rows cover 291,419 keys, 46,608 keys repeat (122,661 rows, up to 393 copies of one key, median 2, 99th percentile 14), and the repeated rows are identical in the features checked.
+Illicit share among rows in repeated keys is 19.0% vs 7.8% over all labelled rows, so heavily repeated actors are disproportionately illicit. The split is by time step, so train and test never share a copy: there is no label leak. But every earlier row-level AP weights an actor by its number of copies (up to 393),
+and the dated-graph joins multiplied links across copies. Absolute Elliptic++ APs in this file are therefore not comparable to a per-actor evaluation; whether the model rankings survive deduplication is tested in the entries below (rows deduplicated by (address, step), first copy kept).
