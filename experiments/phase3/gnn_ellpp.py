@@ -3,7 +3,7 @@
 Graph and features from ellpp_graphfeat.py (SKIP_GROUPS=1 run): all 920,691 distinct (address, step) rows are nodes, links are the dated same-step links (so the graph is block-diagonal by step and test rows never influence training rows),
 node input = the 51 own features plus log in and out degree. Layer: h' = ReLU(W_self h + W_out mean_out(h) + W_in mean_in(h)) with dropout 0.2, 2 or 3 layers, hidden 128, linear readout; full-batch Adam (lr 1e-3, weight decay 1e-4), loss
 (weighted BCE) on labelled rows of steps <= 29 only, up to 60 epochs, epoch picked by validation AP (steps 30-34), 3 seeds. Test AP over labelled rows of steps >= 35, all rows and rows whose address is new (not seen in steps <= 34).
-Reference (deduplicated rows, own+nb inputs, MLP on pre-aggregated features): see ellpp_graphfeat_eval.py. Usage: python gnn_ellpp.py
+Reference (deduplicated rows, own+nb inputs, MLP on pre-aggregated features): see ellpp_graphfeat_eval.py. Usage: python gnn_ellpp.py   (env EPOCHS, LR, HID, LAYERS, SEEDS, THREADS; defaults reproduce the first run: 60 epochs, lr 1e-3, hidden 128, layers 2,3, 3 seeds)
 """
 import os
 import time
@@ -14,7 +14,12 @@ from scipy import sparse
 from sklearn.metrics import average_precision_score
 
 CACHE = os.path.join(os.path.dirname(__file__), "data", "ellpp_cache")
-EPOCHS = 60
+EPOCHS = int(os.environ.get("EPOCHS", 60))
+LR = float(os.environ.get("LR", 1e-3))
+HID = int(os.environ.get("HID", 128))
+LAYER_LIST = [int(x) for x in os.environ.get("LAYERS", "2,3").split(",")]
+SEEDS = int(os.environ.get("SEEDS", 3))
+torch.set_num_threads(int(os.environ.get("THREADS", 8)))
 
 
 def to_t(M):
@@ -59,12 +64,12 @@ def main():
     ytr = torch.from_numpy(y[tr].astype(np.float32))
     pw = torch.tensor((len(ytr) - ytr.sum()) / ytr.sum())
     print(f"{n:,} nodes, {A.nnz:,} links, {len(lab):,} labelled; train {tr.sum():,}, test {te.sum():,} ({time.perf_counter()-t0:.0f}s)", flush=True)
-    for layers in (2, 3):
+    for layers in LAYER_LIST:
         res, res_new = [], []
-        for seed in range(3):
+        for seed in range(SEEDS):
             torch.manual_seed(seed)
-            net = Net(X.shape[1], 128, layers)
-            opt = torch.optim.Adam(net.parameters(), lr=1e-3, weight_decay=1e-4)
+            net = Net(X.shape[1], HID, layers)
+            opt = torch.optim.Adam(net.parameters(), lr=LR, weight_decay=1e-4)
             lossf = torch.nn.BCEWithLogitsLoss(pos_weight=pw)
             tri = lab_t[torch.from_numpy(np.where(tr)[0])]
             best = (-1.0, None)

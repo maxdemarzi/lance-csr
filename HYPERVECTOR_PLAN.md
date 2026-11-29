@@ -1689,3 +1689,28 @@ Test AP (base = own+nb+tx 0.723): + cluster features, rolling label pool 0.770 (
 Directed address graph from transactions, cumulative over steps <= s (no future links), sources = addresses labelled illicit with first appearance >= 3 steps earlier, hops 1-3 forward and backward (4 = none), new-address rows only (repeat rows NaN so their own label cannot come back through a 2-cycle). 13-14% of test rows are within 3 hops of a source.
 Test AP (base 0.723): + dist rolling 0.726 | + dist frozen 0.724 | + permuted-label control 0.730 | cluster features + dist 0.773 vs cluster features alone 0.770. The control scores higher than the real feature, so the +0.003 is noise (noise scale 0.003 from the noise-column control). Neighbour means and the common-input cluster features already carry this signal; distance to the nearest illicit address adds nothing.
 Not run from the tabicl list: typed / temporal motif features (their own table gives +0.021 and +0.016 for motifs and the join engine, so low priority).
+
+## Second session, open items closed (2026-11-29 afternoon; Elliptic++ deduplicated, internal use only; CPU only, the GPU was in use by another job)
+
+### Why did the 13-feature centrality bundle collapse? (`experiments/phase3/cent_bundle_cfg.py`; every configuration fitted separately, no selection)
+Test AP: own: (0.05, 7 leaves) 0.382 | (0.02, 15 leaves) 0.388 | (0.1, 63 leaves) 0.258. own + 13 centralities: 0.441 | 0.441 | 0.302.
+- The large configuration (0.1, 63 leaves, 300 rounds) is bad on both inputs (0.258 on own alone); the collapse of own+cent to 0.302 in the ablation was the validation window choosing it (validation AP 0.873 vs 0.831-0.872 for the small configurations), not the centralities. Under the small configurations the 13-feature bundle helps boosting by +0.05-0.06 (0.388 -> 0.441). This corrects my earlier claim that centralities 'HURT boosting on own' and the plan entries that repeat it (ablation table finding and FINAL STATUS 3 item 3): the correct statement is that the bundle helps by about +0.05 when the configuration is small, and validation AP is an unreliable selector on this split.
+- Note the large configuration is the one chosen for the base own+nb+tx runs (0.723); there it does not collapse (val 0.984), so the problem is specific to inputs with few columns.
+
+### Directed triangle role features (`ellpp_motif.py`, `motif_eval.py`; 8 features: transitive source / middle / sink and 3-cycles, all-time and last-3-steps; hubs with > 1000 links removed)
+Only 1-6% of rows have any triangle role. Base + motif: 0.723 (config 0.1, 63; base 0.723) and 0.702 (config 0.02, 15); own + motif 0.259 / 0.395 (own alone 0.258 / 0.388). No gain beyond the 0.003 noise scale. Negative, as the tabicl fork's own table (+0.021 for typed motifs) suggested.
+
+### Non-IID federation on real data (`experiments/phase3/fed_noniid.py`; own+nb+tx, 5 banks; pooled boosting 0.723, pooled ridge D=1024 0.579)
+| split | bank illicit shares | local-only boosting | federated boosting (rank / raw avg) | federated ridge |
+|---|---|---|---|---|
+| random | 0.045-0.048 | 0.696 | 0.704 / 0.704 | 0.579 |
+| by common-input cluster | 0.040-0.065 | 0.675 | 0.680 / 0.685 | 0.579 |
+| by degree quantile (feature skew) | 0.000-0.088 | 0.466 | 0.497 / 0.685 | 0.579 |
+- The federated ridge equals the pooled ridge exactly (1e-8) under every split; it does not lose accuracy to non-IID banks, but it starts 0.10-0.14 below pooled boosting.
+- Federated boosting degrades under skew only if scores are rank-normalised per bank (0.497 under degree skew, because the bank with no positives or very different base rates is mis-scaled); with raw scores averaged it keeps 0.685. Local-only collapses to 0.466. So the simple average of local boosting models is robust for cluster-type skew and for degree skew if raw scores are used, and still beats the federated ridge (0.579) in every setting.
+- Conclusion: on this task federation does not need the sum-only ridge for accuracy; the ridge's advantage stays exact deletion and streaming.
+
+### Tabular foundation model (`experiments/phase3/tabicl_ellpp.py`, `tabicl_prep.py`; TabICL 2.2.0 from PyPI on CPU, 4 estimators; context 10,000 class-balanced training rows; the 100 most important columns by LightGBM gain; 20,000 random test rows; one run)
+TabICL test AP 0.558. Same test rows: HistGB full training set on all columns 0.731 (base) / 0.770 (with cluster features) / 0.739 (top-100 columns); HistGB trained on the SAME 10,000-row context, 100 columns: 0.737.
+- TabICL loses to boosting by about 0.18 AP on identical data. Boosting on only 10,000 rows (0.737) matches boosting on all 169,438 (0.739), so the context size is not what holds TabICL back; the likely causes are that the 100 columns are heavy-tailed rank-normal features with a strong temporal shift and that TabICL's pretraining prior does not match this feature structure. Only one run, one context size, no tuning of the number of estimators; I did not test larger contexts or all 521 columns.
+- Conclusion: a tabular foundation model is not a shortcut on these aggregated graph features.
