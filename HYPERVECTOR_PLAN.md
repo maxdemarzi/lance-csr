@@ -1512,3 +1512,9 @@ Caveats: one seed per configuration, 24 random configurations rather than a full
 Ridge (sufficient statistics, lambda chosen on validation): linear 0.437 | quadratic ([x, x^2, all x_i x_j], 1,378 dims) 0.571 | random Fourier D=1024: sigma 0.01 0.537, 0.02 0.606 (sd 0.011), 0.05 0.591, 0.1 0.588. Tuned boosting 0.47-0.48 on the same split.
 Reading: even a LINEAR ridge on the cleaned features is within 0.04 of tuned boosting, and a quadratic one is within 0.01 of the Fourier ridge's worst bandwidth; the Fourier layer adds about 0.035 over the quadratic map. So under this temporal shift the robustness comes from low-order smooth models in general,
 not from anything specific to hypervector encoding; random Fourier features are simply the best of the smooth maps tried, with bandwidth mattering (0.02 vs 0.01 is a 0.07 swing).
+
+### Sum-only ridge in the Rust crate (2026-11-29; `crates/lance-csr-hv/src/ridge.rs`)
+`RidgeStats` (exported with `ridge_predict`, `RidgeError`): additive statistics A and b in f64 for class-weighted ridge on any fixed feature map; `add`, `remove` (exact unlearning), `merge` and `subtract` (federated aggregation, removing a client),
+`decay` (forgetting), `solve(lambda_rel)` by Cholesky with lambda = lambda_rel * trace(A) / dim. Five unit tests (merged clients equal the pooled fit, removal equals retraining, subtracting a client, recovering a linear target, decay and the empty-model error).
+Default-feature suite: 45 tests pass; clippy -D warnings clean. Not provided: privacy (noise on A and b destroyed accuracy in the Python experiments), a Python binding, persistence of the statistics in Lance, or a threaded/blocked solver (the solve is a naive O(dim^3) Cholesky; fine up to a few thousand dimensions).
+The mechanism is the published one-shot federated ridge / exact-unlearning approach (arXiv 2601.08216, 2603.12977); this adds it next to the hypervector indexes so it can be used with the FPE feature maps.

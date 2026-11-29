@@ -22,9 +22,8 @@ from suffstat_pp import load
 CAP = 2500
 
 
-def main():
-    t0 = time.perf_counter()
-    Z, y, step, addr = load()
+def build_dated(Z, y, step, addr, t0=None):
+    """Row-normalised out/in adjacency over the dated same-step links, plus log degrees (see the module docstring)."""
     n = len(y)
     txs = pl.read_csv(os.path.join(DDIR, "txs_features.csv"), columns=["txId", "Time step"]).rename({"Time step": "tstep"})
     ain = pl.read_csv(os.path.join(DDIR, "AddrTx_edgelist.csv")).unique()
@@ -34,7 +33,6 @@ def main():
     ok = n_in.join(n_out, on="txId").filter(pl.col("n_in") * pl.col("n_out") <= CAP).select("txId")
     links = ain.join(ok, on="txId").join(aout, on="txId").join(txs, on="txId").rename({"input_address": "a", "output_address": "b", "tstep": "step"})
     links = links.filter(pl.col("a") != pl.col("b"))
-    print(f"{len(links):,} dated address links from {ok.height:,} transactions ({time.perf_counter()-t0:.0f}s)", flush=True)
     rows = pl.DataFrame({"address": addr, "step": step, "rid": np.arange(n)})
     j = links.join(rows.rename({"address": "a", "rid": "ra"}), on=["a", "step"]).join(rows.rename({"address": "b", "rid": "rb"}), on=["b", "step"])
     ra, rb = j["ra"].to_numpy(), j["rb"].to_numpy()
@@ -42,9 +40,15 @@ def main():
     A.data[:] = 1.0
     deg_o, deg_i = np.asarray(A.sum(axis=1)).ravel(), np.asarray(A.sum(axis=0)).ravel()
     inv = lambda d: sparse.diags(1.0 / np.maximum(d, 1.0))
-    Aout, Ain = inv(deg_o) @ A, inv(deg_i) @ A.T.tocsr()
+    return inv(deg_o) @ A, inv(deg_i) @ A.T.tocsr(), deg_o, deg_i
+
+
+def main():
+    t0 = time.perf_counter()
+    Z, y, step, addr = load()
+    Aout, Ain, deg_o, deg_i = build_dated(Z, y, step, addr)
     G = np.hstack([Z, Aout @ Z, Ain @ Z, np.log1p(deg_o)[:, None], np.log1p(deg_i)[:, None]]).astype(np.float32)
-    print(f"{A.nnz:,} links between rows of the same step; rows with an out-neighbour {np.mean(deg_o > 0):.2f}, in-neighbour {np.mean(deg_i > 0):.2f}; {G.shape[1]} inputs ({time.perf_counter()-t0:.0f}s)", flush=True)
+    print(f"rows with an out-neighbour {np.mean(deg_o > 0):.2f}, in-neighbour {np.mean(deg_i > 0):.2f}; {G.shape[1]} inputs ({time.perf_counter()-t0:.0f}s)", flush=True)
     tr, va, te = step <= 29, (step >= 30) & (step <= 34), step >= 35
     evaluate(G, y, tr, va, te, "dated", t0)
     print(f"total {time.perf_counter()-t0:.0f}s")

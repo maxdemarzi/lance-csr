@@ -10,12 +10,14 @@
 pub mod cindex;
 pub mod fpe;
 pub mod index;
+pub mod ridge;
 pub mod scaler;
 #[cfg(feature = "lance")]
 pub mod store;
 pub use cindex::{fit_center, CHit, ComplexIndex};
 pub use fpe::{CVec, Fpe};
 pub use index::{Hit, HvIndex};
+pub use ridge::{predict as ridge_predict, RidgeError, RidgeStats};
 pub use scaler::QuantileScaler;
 
 /// Default dimensionality used by the Python baseline.
