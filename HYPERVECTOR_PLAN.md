@@ -1271,3 +1271,11 @@ Sum-aggregation GIN (eps 0, unnormalised adjacency), same temporal protocol as t
 Test AP 0.544 (0.529 / 0.564 / 0.540), F1 at validation threshold 0.528, F1 iso+EM+expected-F1 0.556, oracle F1 0.561. Validation AP is 0.93, so the drop
 is the temporal shift, which sum aggregation amplifies. For comparison: GCN AP 0.704, GraphSAGE 0.799, FPE encoder 0.805, boosting 0.796-0.802.
 GIN is the weakest graph model here. Plain GNN baselines do not beat the hypervector encoder on Elliptic.
+
+### HI-Medium ensemble control (2026-11-28)
+`AML_TRANS=data/medium/HI-Medium_Trans.csv SEEDS=0 python aml_ensemble.py 256` (2,077,023 accounts, D=256, ONE seed, 3083 s). Test AP (recall@1%):
+encoder 0.395 (0.280) | boosting, train only 0.391 (0.279) | boosting retrained on train + validation (control) 0.398 (0.281) |
+rank average 0.408 (0.288) | stack 0.420 (0.298).
+Reading: the control moves boosting by only +0.007, so the stack's +0.022 over the control (+0.029 over boosting) is mostly not the extra labels. Same
+direction and similar size as HI-Small (+0.016 over the control). Still synthetic data and one seed here, so treat the gain as small and unconfirmed;
+Elliptic (real) shows no gain.
