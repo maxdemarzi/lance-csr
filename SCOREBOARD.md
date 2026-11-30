@@ -9,6 +9,16 @@ Rules:
 - Single runs unless an sd is shown. Boosting run-to-run noise on Elliptic++ is about 0.01; GNN seed sd is about 0.01 and its run-to-run swing with training length is larger.
 - Last updated: 2026-11-30.
 
+## Node classification: OGB ogbn-arxiv (official split, test accuracy; ODC-BY data)
+
+| Inputs | HV-style sum-only ridge (D=2048) | MLP (3 seeds) | GraphSAGE | Published (OGB leaderboard) |
+|---|---|---|---|---|
+| own features | 0.523 | **0.546** | n/a | MLP 0.555 |
+| + 1-hop neighbour mean | 0.624 | **0.658** | n/a | |
+| + 2-hop neighbour mean | 0.655 | **0.691** | 0.540 (BUG: summed instead of averaged neighbours; rerun in progress) | GraphSAGE 0.715, GCN 0.717 |
+
+Source: `experiments/phase3/ogbn_arxiv_run1.out`. No published HDC number has been compared yet (HDGL, VS-Graph protocols not checked).
+
 ## Fraud and risk, real data (internal)
 
 | Benchmark | Metric | HV | MLP | Boosting | GNN | Other | Evidence |
@@ -79,7 +89,6 @@ Source: `experiments/phase1/tu_official.out`. Standard (non-cleaned) splits were
 
 | Benchmark | Why |
 |---|---|
-| OGB `ogbn-arxiv` node classification | Published HDC baselines exist (HDGL, VS-Graph); ODC-BY |
 | GADBench Yelp / Amazon fraud graphs | Closest public fraud benchmark to our work |
 | OGB `ogbg-molhiv` | Standard graph-classification protocol with a scaffold split |
 | LDBC SNB traversal speed | Org repo `graph-benchmark-ldbc` exists; not run |
