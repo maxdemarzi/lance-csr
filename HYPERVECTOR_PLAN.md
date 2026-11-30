@@ -1733,3 +1733,6 @@ Test AP 0.685 (new addresses 0.689), val AP 0.956, best epoch 299 of 300: still 
 
 ### TabICL licence check
 Upstream `soda-inria/tabicl` is BSD 3-Clause (Copyright 2025 Soda team @ Inria; GitHub reports NOASSERTION only because of the file format). Copying code into the private fork is allowed if the copyright notice and licence text are kept with the copied code. Not done: no tabicl code has been copied; only the PyPI package was used for the TabICL test. A 600-epoch GNN run (`gnn_600.out`) is in progress.
+
+### 600-epoch GNN (`gnn_600.out`; same setup, one seed)
+Best epoch 593 (val AP 0.960, the highest yet) but test AP 0.612 (new addresses 0.615), LOWER than the 300-epoch run (0.685) and the 150-epoch runs (0.642, 0.664). Validation AP keeps rising with training while test AP does not: with the temporal split, validation (steps 30-34) is a poor guide to test (steps >= 35), and a longer run overfits to the past. So the 300-epoch 0.685 was not a trend; with seed sd about 0.011 plus this swing, the honest summary is a tuned GNN scores 0.61-0.69 on test, centred near 0.65, below boosting on aggregated features (0.723). Correction to the previous entry: 'training length was the main limit' is wrong.
