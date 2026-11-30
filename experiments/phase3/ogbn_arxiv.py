@@ -151,7 +151,7 @@ def main():
         m = [mlp(G, y, tr, va, te, s) for s in range(3)]
         print(f"  MLP {name:<9} val {np.mean([a for a, _ in m]):.4f} test {np.mean([b for _, b in m]):.4f} (sd {np.std([b for _, b in m]):.4f}) ({time.perf_counter()-t0:.0f}s)", flush=True)
     ep = int(os.environ.get("EPOCHS", 300))
-    s = [sage(Xs, y, P, tr, va, te, seed, ep) for seed in range(int(os.environ.get("SEEDS", 2)))]
+    s = [sage(Xs, y, P, tr, va, te, seed, ep) for seed in range(int(os.environ.get("SEED0", 0)), int(os.environ.get("SEED0", 0)) + int(os.environ.get("SEEDS", 2)))]
     print(f"  GraphSAGE 3 layers ({ep} epochs): val {np.mean([a for a, _, _ in s]):.4f} test {np.mean([b for _, b, _ in s]):.4f} (sd {np.std([b for _, b, _ in s]):.4f}; best epochs {[e for _, _, e in s]}) ({time.perf_counter()-t0:.0f}s)")
     print(f"total {time.perf_counter()-t0:.0f}s")
 

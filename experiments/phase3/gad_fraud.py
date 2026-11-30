@@ -1,5 +1,5 @@
 """Review-fraud graphs YelpChi (45,954 nodes) and Amazon (11,944 users), from the CARE-GNN .mat files (Apache-2.0 repo; data from Rayana & Akoglu 2015 and McAuley & Leskovec 2013).
-GADBench fully-supervised protocol (random stratified 40% train / 20% validation / 40% test; AUROC, AUPRC), 3 split seeds. Our own implementation, not GADBench's code.
+GADBench fully-supervised protocol for these two datasets (GADBench paper Table 3: 70% training ratio; I assume the remaining 30% is split 1:2 into validation 10% / test 20%, as its 40/20/40 default has validation:test 1:2; random stratified; AUROC, AUPRC), 3 split seeds. Amazon: only nodes 3305 onward carry labels (the first 3,305 are unlabelled in CARE-GNN / DGL), so train/validation/test use those nodes only (fraud rate 9.5%, as in GADBench) while the graph aggregation still uses every node. Our own implementation, not GADBench's code.
 Inputs: own features, + 1-hop mean over the union graph, + per-relation 1-hop means, + 2-hop means. Models: sum-only Fourier ridge, plain MLP, HistGradientBoosting (config by validation AP among 3).
 Usage: python gad_fraud.py
 """
@@ -77,14 +77,15 @@ def main():
         P = rn(Ah)
         nb1 = P @ X; nb2 = P @ nb1
         relnb = [rn(m[r].tocsr().astype(np.float32)) @ X for r in rels]
+        lab = np.arange(3305, len(y)) if name == 'Amazon' else np.arange(len(y))
         V = {"own": X, "own+1hop": np.hstack([X, nb1]), "own+rel": np.hstack([X] + relnb), "own+1+2hop": np.hstack([X, nb1, nb2]), "own+rel+2hop": np.hstack([X] + relnb + [nb2])}
-        print(f"{name}: {len(y):,} nodes, {Ah.nnz // 2:,} links, fraud rate {y.mean():.3f} ({time.perf_counter()-t0:.0f}s)", flush=True)
+        print(f"{name}: {len(y):,} nodes, {Ah.nnz // 2:,} links, fraud rate {y[lab].mean():.3f} on {len(lab):,} labelled nodes ({time.perf_counter()-t0:.0f}s)", flush=True)
         for vn, G in V.items():
             G = G.astype(np.float32)
             res = {"ridge": [], "MLP": [], "boosting": []}
             for seed in range(3):
-                tr, te = train_test_split(np.arange(len(y)), test_size=0.4, stratify=y, random_state=seed)
-                tr, va = train_test_split(tr, test_size=1 / 3, stratify=y[tr], random_state=seed)
+                tr, rest = train_test_split(lab, train_size=0.7, stratify=y[lab], random_state=seed)
+                va, te = train_test_split(rest, train_size=1 / 3, stratify=y[rest], random_state=seed)
                 for k, f in (("ridge", lambda: fourier_ridge(G[tr], y[tr], G[va], y[va], G[te])), ("MLP", lambda: mlp(G[tr], y[tr], G[va], y[va], G[te], seed)), ("boosting", lambda: boost(G[tr], y[tr], G[va], y[va], G[te], seed))):
                     s = f(); res[k].append((auc(y[te], s), ap(y[te], s)))
             print(f"  {name:<8} {vn:<13} {G.shape[1]:>3} in | " + " | ".join(f"{k} AUROC {np.mean([a for a, _ in v]):.3f} AUPRC {np.mean([b for _, b in v]):.3f}" for k, v in res.items()) + f" ({time.perf_counter()-t0:.0f}s)", flush=True)
