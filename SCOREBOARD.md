@@ -19,6 +19,17 @@ Rules:
 
 Source: `experiments/phase3/ogbn_arxiv_run1.out` (ridge, MLP), `ogbn_arxiv_sage.out` (GraphSAGE; one seed, best epoch 324, so within noise of the published 0.715). No published HDC number has been compared yet (HDGL, VS-Graph protocols not checked).
 
+## Molecule property prediction: OGB ogbg-molhiv (scaffold split, test ROC-AUC; one split)
+
+| Method | Test ROC-AUC (val-selected number first) | Notes |
+|---|---|---|
+| HV sketch (bundled random codes of WL subtree tokens, K=4096) + ridge | **0.762** (WL 1 iteration; WL 2: 0.758, WL 3: 0.752) | sum-only statistics |
+| Hashed WL counts + ridge | 0.750 selected by val (WL 2); 0.782 best of three on test | |
+| Hashed WL counts + boosting | 0.751 selected by val (WL 2); 0.730-0.769 range | |
+| Published GCN / GIN / GIN + virtual node (OGB leaderboard) | 0.7606 / 0.7558 / 0.7707 | |
+
+Source: `experiments/phase3/ogbg_molhiv.out`. Test set has about 80 positives, so differences under about 0.02 are noise; everything above ties with the published GNNs. Bond types are ignored.
+
 ## Review-fraud graphs: YelpChi and Amazon (GADBench fully-supervised protocol, own implementation; 40/20/40 split, 3 seeds; AUPRC / AUROC)
 
 | Dataset, inputs | HV-style sum-only ridge | MLP | Boosting |
@@ -103,5 +114,4 @@ Source: `experiments/phase1/tu_official.out`. Standard (non-cleaned) splits were
 
 | Benchmark | Why |
 |---|---|
-| OGB `ogbg-molhiv` | Standard graph-classification protocol with a scaffold split |
 | LDBC SNB traversal speed | Org repo `graph-benchmark-ldbc` exists; not run |
