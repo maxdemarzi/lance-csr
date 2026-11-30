@@ -1724,3 +1724,9 @@ Test AP 0.653 (sd 0.011; seeds 0.664 and 0.642; new addresses 0.657); val AP 0.9
 - No gain: hops-to-nearest-illicit, triangle motifs, pass-through chains, TabICL (0.558).
 - Federation: averaging raw boosting scores stays within 0.02-0.04 of pooled under non-IID splits; the ridge's distinct edge is exact cheap deletion.
 - Tuned GNN: 0.653 (above).
+
+### Longer GNN run (`gnn_long.out`; same model, 300 epochs, lr 5e-3, one seed)
+Test AP 0.685 (new addresses 0.689), val AP 0.956, best epoch 299 of 300: still improving at the end. One seed, so the 0.011 seed sd of the 150-epoch run applies. This is level with the best MLP (0.65-0.68) and now within about 0.04 of boosting on aggregated features (0.723). Further epochs might help again; I did not run more. Correction to the previous entry: training length, not architecture, was the main limit, so 'GNNs trail feature models' is true only by a small margin that shrinks with training.
+
+### Rust crate review (2026-11-29)
+`lance-csr-hv`: clippy clean (default and `lance` feature), 48 tests (55 with `lance`) pass. Fixed: cargo fmt, `Binary::hamming` dimension check, empty-vector `permute` guard, 3 tests (commit a98d933). Python crate: input lengths and dims validated with PyValueError; 9 Python tests pass against the existing `_hv.pyd` (built Nov 19, older than the Rust source, so not rebuilt/retested against the new core). Not done: replacing public-API asserts with Result; bit-level `Binary::permute`; one-byte-per-dim `Bipolar`.
