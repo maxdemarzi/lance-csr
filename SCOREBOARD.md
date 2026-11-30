@@ -114,4 +114,4 @@ Source: `experiments/phase1/tu_official.out`. Standard (non-cleaned) splits were
 
 | Benchmark | Why |
 |---|---|
-| LDBC SNB traversal speed | Org repo `graph-benchmark-ldbc` exists; not run |
+| LDBC SNB traversal speed | Dropped as not applicable: our branch adds only the hypervector crate and leaves the lance-csr query engine unchanged (diff vs upstream is additive, 1 line removed), so this benchmark would re-measure upstream code. Rerun only if we change the engine. |
