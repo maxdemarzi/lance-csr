@@ -1,0 +1,85 @@
+# Scoreboard (latest scores only)
+
+One row per benchmark or test, showing the most recent number for each method. When a result is re-run or corrected, **overwrite the row**; the history stays in `HYPERVECTOR_PLAN.md` (append-only), and the last column names the plan section that holds the evidence.
+
+Rules:
+- Higher is better unless a column says otherwise. Metric is named in each table.
+- `HV` = our hypervector method (best variant). The best score in each row is in **bold**.
+- Internal-use datasets (Elliptic, Elliptic++, WDC, cleaned TU mirror, Kaggle AMLworld page) are never published; do not copy these tables outside the private fork.
+- Single runs unless an sd is shown. Boosting run-to-run noise on Elliptic++ is about 0.01; GNN seed sd is about 0.01 and its run-to-run swing with training length is larger.
+- Last updated: 2026-11-30.
+
+## Fraud and risk, real data (internal)
+
+| Benchmark | Metric | HV | MLP | Boosting | GNN | Other | Evidence |
+|---|---|---|---|---|---|---|---|
+| Elliptic++ actors, own features only (deduplicated, test steps >= 35) | test AP | ridge 0.424 | **0.455** | 0.388 | n/a | | FINAL STATUS 3 item 1 |
+| Elliptic++ actors, own + neighbour means | test AP | ridge 0.445 | 0.593 | **0.628** | n/a | | FINAL STATUS 3 item 1 |
+| Elliptic++ actors, own + neighbour means + transaction aggregates | test AP | ridge 0.61-0.62 | 0.632 | **0.723** | tuned GraphSAGE 0.61-0.69 (centre 0.65) | TabICL 0.558 (boosting on same rows 0.737) | FINAL STATUS 3; tuned GNN and 600-epoch entries |
+| Elliptic++ actors, + common-input cluster labels (live label feedback) | test AP | n/a | n/a | **0.770** (frozen label pool 0.730) | n/a | | Second session, open items closed |
+| Elliptic++ actors, + centrality bundle (small boosting configs) | test AP | n/a | n/a | 0.441 vs 0.388 own | n/a | | FINAL STATUS 3 addendum |
+| Elliptic++ federation, non-IID banks (raw-score averaging) | test AP | federated ridge 0.579 | n/a | **within 0.02-0.04 of pooled** | n/a | | Open items closed |
+| Elliptic (original graph) | test AP | ridge 0.777 | n/a | **0.795** | n/a | | FINAL STATUS 2 |
+
+## Fraud and risk, synthetic data
+
+| Benchmark | Metric | HV | Boosting | Other | Evidence |
+|---|---|---|---|---|---|
+| AMLworld HI-Small accounts, raw features | AP | 0.13 (ridge) / 0.246 (encoder) | **0.29** | | FINAL STATUS 2 |
+| AMLworld accounts, + structural features | AP | n/a | **0.416** (a third of the lift is a currency-count artefact) | | Second session, AML section |
+| AMLworld pattern types, 80% training | macro-F1 | 0.705 | n/a | WL-SVM **0.797** | Status vs Phase 3 rules |
+| AML federation, non-IID banks | macro mean AP | federated 0.280 vs local 0.178 | n/a | | FINAL STATUS 2 |
+| Review loop, precision@200 (5 seeds) | P@200 | ridge with decay **0.656** | retrained 0.508 | random 0.076 | FINAL STATUS 2 |
+
+## Graph classification (cleaned TU mirror, accuracy)
+
+| Dataset | HV (GraphHD D=10000) | WL + linear SVM | Majority |
+|---|---|---|---|
+| MUTAG | **0.872** | 0.865 | 0.665 |
+| PROTEINS | **0.727** | **0.727** | 0.596 |
+| NCI1 | 0.632 | **0.758** | 0.500 |
+| IMDB-BINARY | 0.668 | **0.720** | 0.500 |
+| ENZYMES | 0.241 | **0.391** | 0.167 |
+
+Source: `experiments/phase1/tu_official.out`. Standard (non-cleaned) splits were not available, so published numbers are not directly comparable.
+
+## Entity resolution
+
+| Benchmark | Metric | HV (best) | Dense | TF-IDF | Evidence |
+|---|---|---|---|---|---|
+| Abt-Buy | recall@1 | 0.684 (IDF-weighted MAP); 0.793 only with a dense vector bundled in | **0.781** | n/a | Status vs Phase 3 rules |
+| DBLP-ACM | recall@1 | 0.988 | 0.982 | 0.984 | Phase 1 entries (saturated, all about 0.98) |
+| WDC Products | | dense ahead by 3 to 10 points | | | FINAL STATUS |
+
+## Multi-hop question answering (MetaQA knowledge base, oracle relation path, answer F1)
+
+| Method | 1-hop | 2-hop | 3-hop |
+|---|---|---|---|
+| Pure hypervector memory, D=16384 | 0.975 | 0.969 | 0.590 |
+| Pure hypervector memory, D=4096 | 0.980 | 0.892 | 0.305 |
+| Hypervector shortlist + exact verification, D=16384 | n/a | 1.000 | 0.997 |
+| Exact traversal | 0.980 | **1.000** | **1.000** |
+
+## Search speed and size (synthetic or real vectors, as stated)
+
+| Test | Result | Evidence |
+|---|---|---|
+| Lance Hamming IVF_FLAT, 2,000,000 records, nprobes 16 | 7.9 ms/query, overlap@10 0.988 (exact scan 1,771 ms; in-memory Hamming 60 ms) | FINAL STATUS 2 addendum |
+| Sign codes vs product quantisation, 64 B, overlap@10 | sign codes **0.918** vs IVF-PQ 0.718 | ann_2bit entry |
+| Sign codes vs product quantisation, 128 B, overlap@10 | sign codes (2 bits/dim) **0.947** vs OPQ + IVF-PQ 0.777 | ann_2bit entry |
+| Two-stage index, 100,000 complex records | 3.8-4.1 ms vs 167.6 ms exact, same recall | Phase 2 entries |
+
+## Updates and deletion
+
+| Test | HV sum-only ridge | Boosting |
+|---|---|---|
+| Delete 1% of rows (Elliptic++) | **6 s** (exact) | 131 s (retrain) |
+
+## Not yet run (queued)
+
+| Benchmark | Why |
+|---|---|
+| OGB `ogbn-arxiv` node classification | Published HDC baselines exist (HDGL, VS-Graph); ODC-BY |
+| GADBench Yelp / Amazon fraud graphs | Closest public fraud benchmark to our work |
+| OGB `ogbg-molhiv` | Standard graph-classification protocol with a scaffold split |
+| LDBC SNB traversal speed | Org repo `graph-benchmark-ldbc` exists; not run |
