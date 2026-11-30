@@ -1730,3 +1730,6 @@ Test AP 0.685 (new addresses 0.689), val AP 0.956, best epoch 299 of 300: still 
 
 ### Rust crate review (2026-11-29)
 `lance-csr-hv`: clippy clean (default and `lance` feature), 48 tests (55 with `lance`) pass. Fixed: cargo fmt, `Binary::hamming` dimension check, empty-vector `permute` guard, 3 tests (commit a98d933). Python crate: input lengths and dims validated with PyValueError; 9 Python tests pass against the existing `_hv.pyd` (built Nov 19, older than the Rust source, so not rebuilt/retested against the new core). Not done: replacing public-API asserts with Result; bit-level `Binary::permute`; one-byte-per-dim `Bipolar`.
+
+### TabICL licence check
+Upstream `soda-inria/tabicl` is BSD 3-Clause (Copyright 2025 Soda team @ Inria; GitHub reports NOASSERTION only because of the file format). Copying code into the private fork is allowed if the copyright notice and licence text are kept with the copied code. Not done: no tabicl code has been copied; only the PyPI package was used for the TabICL test. A 600-epoch GNN run (`gnn_600.out`) is in progress.
