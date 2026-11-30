@@ -19,16 +19,19 @@ Rules:
 
 Source: `experiments/phase3/ogbn_arxiv_run1.out` (ridge, MLP), `ogbn_arxiv_sage.out` (GraphSAGE; one seed, best epoch 324, so within noise of the published 0.715). No published HDC number has been compared yet (HDGL, VS-Graph protocols not checked).
 
-## Molecule property prediction: OGB ogbg-molhiv (scaffold split, test ROC-AUC; one split)
+## Molecule property prediction: OGB ogbg-molhiv (scaffold split, test ROC-AUC; one fixed split; 95% bootstrap CI over the 4,113 test molecules)
 
-| Method | Test ROC-AUC (val-selected number first) | Notes |
-|---|---|---|
-| HV sketch (bundled random codes of WL subtree tokens, K=4096) + ridge | **0.762** (WL 1 iteration; WL 2: 0.758, WL 3: 0.752) | sum-only statistics |
-| Hashed WL counts + ridge | 0.750 selected by val (WL 2); 0.782 best of three on test | |
-| Hashed WL counts + boosting | 0.751 selected by val (WL 2); 0.730-0.769 range | |
-| Published GCN / GIN / GIN + virtual node (OGB leaderboard) | 0.7606 / 0.7558 / 0.7707 | |
+| Method | Test ROC-AUC (95% CI) |
+|---|---|
+| Morgan fingerprint counts (RDKit, radius 2, 2048) + random forest (3 seeds) | **0.809** (0.765-0.849) |
+| Hashed WL-1 counts + ridge | 0.782 (0.735-0.829) |
+| WL-1 counts + boosting | 0.769 (0.718-0.816) |
+| HV sketch (bundled random codes of WL-1 subtree tokens, K=4096) + sum-only ridge | 0.762 (0.708-0.813) |
+| Morgan counts + ridge | 0.747 (0.692-0.800) |
+| Morgan counts + boosting | 0.746 (0.691-0.797) |
+| Published GCN / GIN / GIN + virtual node (OGB leaderboard) | 0.7606 / 0.7558 / 0.7707 |
 
-Source: `experiments/phase3/ogbg_molhiv.out`. Test set has about 80 positives, so differences under about 0.02 are noise; everything above ties with the published GNNs. Bond types are ignored.
+Sources: `experiments/phase3/ogbg_molhiv.out`, `ogbg_molhiv2.out`. Every interval overlaps most others (about 80 test positives), so only the gap between the forest and the weakest models is borderline. Bond types ignored in the WL tokens; model hyperparameters picked on validation AUC.
 
 ## Review-fraud graphs: YelpChi and Amazon (GADBench fully-supervised protocol, own implementation; 40/20/40 split, 3 seeds; AUPRC / AUROC)
 
