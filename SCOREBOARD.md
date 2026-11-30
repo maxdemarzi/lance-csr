@@ -15,9 +15,23 @@ Rules:
 |---|---|---|---|---|
 | own features | 0.523 | **0.546** | n/a | MLP 0.555 |
 | + 1-hop neighbour mean | 0.624 | **0.658** | n/a | |
-| + 2-hop neighbour mean | 0.655 | **0.691** | 0.540 (BUG: summed instead of averaged neighbours; rerun in progress) | GraphSAGE 0.715, GCN 0.717 |
+| + 2-hop neighbour mean | 0.655 | 0.691 | **0.720** (500 epochs, one seed; first run 0.540 had a sum-not-mean bug) | GraphSAGE 0.715, GCN 0.717 |
 
-Source: `experiments/phase3/ogbn_arxiv_run1.out`. No published HDC number has been compared yet (HDGL, VS-Graph protocols not checked).
+Source: `experiments/phase3/ogbn_arxiv_run1.out` (ridge, MLP), `ogbn_arxiv_sage.out` (GraphSAGE; one seed, best epoch 324, so within noise of the published 0.715). No published HDC number has been compared yet (HDGL, VS-Graph protocols not checked).
+
+## Review-fraud graphs: YelpChi and Amazon (GADBench fully-supervised protocol, own implementation; 40/20/40 split, 3 seeds; AUPRC / AUROC)
+
+| Dataset, inputs | HV-style sum-only ridge | MLP | Boosting |
+|---|---|---|---|
+| YelpChi, own features | 0.508 / 0.835 | 0.607 / 0.869 | **0.813 / 0.943** |
+| YelpChi, + 1-hop mean | 0.568 / 0.859 | 0.694 / 0.895 | **0.850 / 0.955** |
+| YelpChi, + per-relation means | 0.592 / 0.878 | 0.746 / 0.920 | **0.891 / 0.970** |
+| YelpChi, + per-relation + 2-hop | 0.588 / 0.874 | 0.749 / 0.920 | **0.896 / 0.971** |
+| Amazon, own features | 0.853 / 0.973 | 0.881 / 0.978 | **0.907 / 0.986** |
+| Amazon, + 1-hop mean | 0.861 / 0.974 | 0.884 / 0.978 | **0.918 / 0.986** |
+| Amazon, + per-relation + 2-hop | 0.811 / 0.964 | 0.873 / 0.976 | **0.915 / 0.987** |
+
+Source: `experiments/phase3/gad_fraud.out`. Data from the CARE-GNN repo (Apache-2.0). Not compared with GADBench's published numbers.
 
 ## Fraud and risk, real data (internal)
 
@@ -89,6 +103,5 @@ Source: `experiments/phase1/tu_official.out`. Standard (non-cleaned) splits were
 
 | Benchmark | Why |
 |---|---|
-| GADBench Yelp / Amazon fraud graphs | Closest public fraud benchmark to our work |
 | OGB `ogbg-molhiv` | Standard graph-classification protocol with a scaffold split |
 | LDBC SNB traversal speed | Org repo `graph-benchmark-ldbc` exists; not run |
