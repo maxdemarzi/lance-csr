@@ -96,7 +96,12 @@ async fn write_range(index: &HvIndex, uri: &str, from: usize, mode: WriteMode) -
         let del = arrow_array::BooleanArray::from(index.deleted_flags()[start..end].to_vec());
         batches.push(Ok(RecordBatch::try_new(
             schema.clone(),
-            vec![Arc::new(ids), Arc::new(bundle), Arc::new(binary), Arc::new(del)],
+            vec![
+                Arc::new(ids),
+                Arc::new(bundle),
+                Arc::new(binary),
+                Arc::new(del),
+            ],
         )?));
         start = end;
     }
@@ -149,7 +154,9 @@ pub async fn load(uri: &str) -> Res<HvIndex> {
     if bundles.is_empty() {
         return Err("dataset has no rows".into());
     }
-    Ok(HvIndex::from_parts_with_deleted(dim, bundles, binaries, deleted))
+    Ok(HvIndex::from_parts_with_deleted(
+        dim, bundles, binaries, deleted,
+    ))
 }
 
 fn complex_schema(dim: usize) -> Arc<Schema> {
@@ -176,7 +183,10 @@ fn complex_schema(dim: usize) -> Arc<Schema> {
         // the same sign code as `binary`, as a uint8 vector so Lance can build a Hamming IVF_FLAT index on it
         Field::new(
             "code",
-            DataType::FixedSizeList(Arc::new(Field::new("item", DataType::UInt8, false)), (2 * dim / 8) as i32),
+            DataType::FixedSizeList(
+                Arc::new(Field::new("item", DataType::UInt8, false)),
+                (2 * dim / 8) as i32,
+            ),
             false,
         ),
     ]))
@@ -209,7 +219,12 @@ pub async fn append_new_complex(index: &ComplexIndex, uri: &str, already_saved: 
     write_range_complex(index, uri, already_saved, WriteMode::Append).await
 }
 
-async fn write_range_complex(index: &ComplexIndex, uri: &str, from: usize, mode: WriteMode) -> Res<()> {
+async fn write_range_complex(
+    index: &ComplexIndex,
+    uri: &str,
+    from: usize,
+    mode: WriteMode,
+) -> Res<()> {
     let dim = index.dim();
     let mut schema = complex_schema(dim);
     if let Some(c) = index.center() {
@@ -240,7 +255,9 @@ async fn write_range_complex(index: &ComplexIndex, uri: &str, from: usize, mode:
                 Arc::new(FixedSizeBinaryArray::try_from_iter(
                     bytes.iter().map(|v| v.as_slice()),
                 )?),
-                Arc::new(arrow_array::BooleanArray::from(index.deleted_flags()[start..end].to_vec())),
+                Arc::new(arrow_array::BooleanArray::from(
+                    index.deleted_flags()[start..end].to_vec(),
+                )),
                 Arc::new(FixedSizeListArray::try_new(
                     Arc::new(Field::new("item", DataType::UInt8, false)),
                     (2 * dim / 8) as i32,
@@ -275,25 +292,38 @@ pub async fn build_hamming_index(uri: &str, num_partitions: usize) -> Res<()> {
         return Err("dataset has no `code` column; save it again with save_complex".into());
     }
     let params = VectorIndexParams::ivf_flat(num_partitions, DistanceType::Hamming);
-    ds.create_index(&["code"], IndexType::Vector, None, &params, true).await?;
+    ds.create_index(&["code"], IndexType::Vector, None, &params, true)
+        .await?;
     Ok(())
 }
 
 /// First stage through the Lance Hamming index: ids of the `n` rows whose sign code is nearest the query code
 /// (`ComplexIndex::query_code_bytes`), probing `nprobes` partitions. Pass the ids to `ComplexIndex::rerank`.
 /// Tombstoned rows are not filtered here (rerank skips them), so ask for a few more than needed after removals.
-pub async fn hamming_candidates(uri: &str, query_code: &[u8], n: usize, nprobes: usize) -> Res<Vec<usize>> {
+pub async fn hamming_candidates(
+    uri: &str,
+    query_code: &[u8],
+    n: usize,
+    nprobes: usize,
+) -> Res<Vec<usize>> {
     use lance_linalg::distance::DistanceType;
     let ds = Dataset::open(uri).await?;
     let q = arrow_array::UInt8Array::from(query_code.to_vec());
     let mut sc = ds.scan();
-    sc.nearest("code", &q, n)?.distance_metric(DistanceType::Hamming).nprobes(nprobes);
+    sc.nearest("code", &q, n)?
+        .distance_metric(DistanceType::Hamming)
+        .nprobes(nprobes);
     sc.project(&["id"])?;
     let batches: Vec<RecordBatch> = sc.try_into_stream().await?.try_collect().await?;
     let mut ids = Vec::new();
     for b in &batches {
         let col = b.column_by_name("id").ok_or("missing id column")?;
-        ids.extend(col.as_primitive::<arrow_array::types::UInt64Type>().values().iter().map(|&v| v as usize));
+        ids.extend(
+            col.as_primitive::<arrow_array::types::UInt64Type>()
+                .values()
+                .iter()
+                .map(|&v| v as usize),
+        );
     }
     Ok(ids)
 }
@@ -349,7 +379,10 @@ pub async fn load_complex(uri: &str) -> Res<ComplexIndex> {
             if center.len() != 2 * dim {
                 return Err("stored centre has the wrong length".into());
             }
-            Ok(ComplexIndex::from_parts_centered(dim, recs, binaries, center).with_deleted(deleted))
+            Ok(
+                ComplexIndex::from_parts_centered(dim, recs, binaries, center)
+                    .with_deleted(deleted),
+            )
         }
         None => Ok(ComplexIndex::from_parts(dim, recs, binaries).with_deleted(deleted)),
     }
@@ -398,8 +431,6 @@ mod tests {
         assert!(!load_complex(uri2).await.unwrap().has_center());
     }
 
-
-
     #[tokio::test(flavor = "multi_thread")]
     async fn complex_edits_persist_and_append() {
         use crate::fit_center;
@@ -440,7 +471,6 @@ mod tests {
         assert_eq!(back.compact().len(), 58);
     }
 
-
     #[tokio::test(flavor = "multi_thread")]
     async fn lance_hamming_index_first_stage_matches_in_memory_search() {
         use crate::fit_center;
@@ -463,7 +493,9 @@ mod tests {
         let (mut agree, mut total) = (0usize, 0usize);
         for qi in (0..2000).step_by(97) {
             let q = rec(qi);
-            let ids = hamming_candidates(uri, &idx.query_code_bytes(&q), 100, 8).await.unwrap();
+            let ids = hamming_candidates(uri, &idx.query_code_bytes(&q), 100, 8)
+                .await
+                .unwrap();
             assert!(!ids.is_empty());
             let lance_hits = idx.rerank(&q, &ids, 10);
             let mem_hits = idx.search(&q, 100, 10);

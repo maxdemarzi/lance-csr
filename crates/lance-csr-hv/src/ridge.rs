@@ -30,7 +30,9 @@ pub enum RidgeError {
 impl fmt::Display for RidgeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            RidgeError::NotPositiveDefinite => write!(f, "regularised normal matrix is not positive definite"),
+            RidgeError::NotPositiveDefinite => {
+                write!(f, "regularised normal matrix is not positive definite")
+            }
         }
     }
 }
@@ -49,7 +51,12 @@ pub struct RidgeStats {
 impl RidgeStats {
     /// Empty statistics for `dim` features.
     pub fn new(dim: usize) -> Self {
-        Self { dim, a: vec![0.0; dim * dim], b: vec![0.0; dim], count: 0.0 }
+        Self {
+            dim,
+            a: vec![0.0; dim * dim],
+            b: vec![0.0; dim],
+            count: 0.0,
+        }
     }
 
     pub fn dim(&self) -> usize {
@@ -62,7 +69,11 @@ impl RidgeStats {
     }
 
     fn update(&mut self, phi: &[f32], y: f32, weight: f32, sign: f64) {
-        assert_eq!(phi.len(), self.dim, "feature length must equal the model dimension");
+        assert_eq!(
+            phi.len(),
+            self.dim,
+            "feature length must equal the model dimension"
+        );
         let w = f64::from(weight) * sign;
         for i in 0..self.dim {
             let pi = f64::from(phi[i]) * w;
@@ -165,7 +176,11 @@ impl RidgeStats {
 /// Score a feature vector with solved weights.
 pub fn predict(weights: &[f64], phi: &[f32]) -> f64 {
     assert_eq!(weights.len(), phi.len());
-    weights.iter().zip(phi).map(|(w, &p)| w * f64::from(p)).sum()
+    weights
+        .iter()
+        .zip(phi)
+        .map(|(w, &p)| w * f64::from(p))
+        .sum()
 }
 
 #[cfg(test)]
@@ -173,7 +188,9 @@ mod tests {
     use super::*;
 
     fn lcg(state: &mut u64) -> f32 {
-        *state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        *state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         ((*state >> 33) as f32 / (1u64 << 31) as f32) * 2.0 - 1.0
     }
 
@@ -183,7 +200,8 @@ mod tests {
         (0..n)
             .map(|_| {
                 let phi: Vec<f32> = (0..dim).map(|_| lcg(&mut s)).collect();
-                let y: f32 = phi.iter().zip(&truth).map(|(a, b)| a * b).sum::<f32>() + 0.01 * lcg(&mut s);
+                let y: f32 =
+                    phi.iter().zip(&truth).map(|(a, b)| a * b).sum::<f32>() + 0.01 * lcg(&mut s);
                 (phi, y, 0.5 + lcg(&mut s).abs())
             })
             .collect()
@@ -207,8 +225,15 @@ mod tests {
             merged.merge(&fit(chunk, dim));
         }
         let (wp, wm) = (pooled.solve(1e-6).unwrap(), merged.solve(1e-6).unwrap());
-        let max_diff = wp.iter().zip(&wm).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
-        assert!(max_diff < 1e-9, "federated weights differ from pooled by {max_diff}");
+        let max_diff = wp
+            .iter()
+            .zip(&wm)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max);
+        assert!(
+            max_diff < 1e-9,
+            "federated weights differ from pooled by {max_diff}"
+        );
         assert!((pooled.weight() - merged.weight()).abs() < 1e-9);
     }
 
@@ -220,10 +245,24 @@ mod tests {
         for (p, y, w) in &rows[100..140] {
             st.remove(p, *y, *w);
         }
-        let kept: Vec<_> = rows[..100].iter().chain(rows[140..].iter()).cloned().collect();
-        let (wu, wr) = (st.solve(1e-6).unwrap(), fit(&kept, dim).solve(1e-6).unwrap());
-        let max_diff = wu.iter().zip(&wr).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
-        assert!(max_diff < 1e-8, "unlearned weights differ from retrained by {max_diff}");
+        let kept: Vec<_> = rows[..100]
+            .iter()
+            .chain(rows[140..].iter())
+            .cloned()
+            .collect();
+        let (wu, wr) = (
+            st.solve(1e-6).unwrap(),
+            fit(&kept, dim).solve(1e-6).unwrap(),
+        );
+        let max_diff = wu
+            .iter()
+            .zip(&wr)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max);
+        assert!(
+            max_diff < 1e-8,
+            "unlearned weights differ from retrained by {max_diff}"
+        );
     }
 
     #[test]
@@ -232,8 +271,15 @@ mod tests {
         let rows = data(200, dim, 3);
         let mut all = fit(&rows, dim);
         all.subtract(&fit(&rows[50..120], dim));
-        let kept: Vec<_> = rows[..50].iter().chain(rows[120..].iter()).cloned().collect();
-        let (a, b) = (all.solve(1e-6).unwrap(), fit(&kept, dim).solve(1e-6).unwrap());
+        let kept: Vec<_> = rows[..50]
+            .iter()
+            .chain(rows[120..].iter())
+            .cloned()
+            .collect();
+        let (a, b) = (
+            all.solve(1e-6).unwrap(),
+            fit(&kept, dim).solve(1e-6).unwrap(),
+        );
         assert!(a.iter().zip(&b).all(|(x, y)| (x - y).abs() < 1e-8));
     }
 
@@ -242,7 +288,11 @@ mod tests {
         let dim = 10;
         let rows = data(600, dim, 4);
         let w = fit(&rows, dim).solve(1e-9).unwrap();
-        let err: f64 = rows.iter().map(|(p, y, _)| (predict(&w, p) - f64::from(*y)).abs()).sum::<f64>() / rows.len() as f64;
+        let err: f64 = rows
+            .iter()
+            .map(|(p, y, _)| (predict(&w, p) - f64::from(*y)).abs())
+            .sum::<f64>()
+            / rows.len() as f64;
         assert!(err < 0.05, "mean abs error {err}");
     }
 
@@ -260,6 +310,9 @@ mod tests {
         manual.merge(&fit(&rows[60..], dim));
         let (a, b) = (st.solve(1e-6).unwrap(), manual.solve(1e-6).unwrap());
         assert!(a.iter().zip(&b).all(|(x, y)| (x - y).abs() < 1e-6));
-        assert_eq!(RidgeStats::new(4).solve(0.0), Err(RidgeError::NotPositiveDefinite));
+        assert_eq!(
+            RidgeStats::new(4).solve(0.0),
+            Err(RidgeError::NotPositiveDefinite)
+        );
     }
 }

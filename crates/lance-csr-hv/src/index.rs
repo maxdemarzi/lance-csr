@@ -137,7 +137,12 @@ impl HvIndex {
     }
 
     /// Like `from_parts`, restoring tombstones (ids stay stable, removed records stay removed).
-    pub fn from_parts_with_deleted(dim: usize, bundles: Vec<Bundle>, bins: Vec<Binary>, deleted: Vec<bool>) -> Self {
+    pub fn from_parts_with_deleted(
+        dim: usize,
+        bundles: Vec<Bundle>,
+        bins: Vec<Binary>,
+        deleted: Vec<bool>,
+    ) -> Self {
         assert_eq!(deleted.len(), bundles.len());
         let mut idx = Self::from_parts(dim, bundles, bins);
         idx.deleted = deleted;

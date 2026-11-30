@@ -86,6 +86,9 @@ impl Bipolar {
     /// Right cyclic shift by `shifts` (matches `torchhd.permute(x, shifts=k)`).
     pub fn permute(&self, shifts: usize) -> Bipolar {
         let n = self.dim();
+        if n == 0 {
+            return self.clone();
+        }
         let k = shifts % n;
         let mut out = vec![0i8; n];
         for (i, &x) in self.0.iter().enumerate() {
@@ -124,6 +127,9 @@ impl Bundle {
 
     pub fn permute(&self, shifts: usize) -> Bundle {
         let n = self.dim();
+        if n == 0 {
+            return self.clone();
+        }
         let k = shifts % n;
         let mut out = vec![0i32; n];
         for (i, &x) in self.0.iter().enumerate() {
@@ -295,6 +301,10 @@ impl Binary {
     }
 
     pub fn hamming(&self, other: &Binary) -> u32 {
+        assert_eq!(
+            self.dim, other.dim,
+            "Hamming distance needs equal dimensions"
+        );
         self.words
             .iter()
             .zip(&other.words)
@@ -310,6 +320,9 @@ impl Binary {
     /// Right cyclic shift by `shifts` positions (same convention as `Bipolar::permute`).
     pub fn permute(&self, shifts: usize) -> Binary {
         let n = self.dim;
+        if n == 0 {
+            return self.clone();
+        }
         let k = shifts % n;
         let mut out = vec![0u64; self.words.len()];
         for i in 0..n {
@@ -372,6 +385,31 @@ mod tests {
     use super::*;
 
     const D: usize = DEFAULT_DIM;
+
+    #[test]
+    #[should_panic(expected = "equal dimensions")]
+    fn hamming_rejects_mismatched_dimensions() {
+        let a = Binary::from_signs(&[1.0; 64]);
+        let b = Binary::from_signs(&[1.0; 128]);
+        a.hamming(&b);
+    }
+
+    #[test]
+    fn permute_on_empty_vectors_is_a_noop() {
+        assert_eq!(Bipolar(vec![]).permute(5).dim(), 0);
+        assert_eq!(Bundle(vec![]).permute(5).dim(), 0);
+    }
+
+    #[test]
+    fn permute_round_trips_and_bind_is_self_inverse() {
+        let a = Bipolar::symbol(1, "n", "a", D);
+        let b = Bipolar::symbol(1, "n", "b", D);
+        assert_eq!(a.permute(7).permute(D - 7), a);
+        assert_eq!(a.bind(&b).bind(&b), a);
+        let (ba, bb) = (Binary::from_bipolar(&a), Binary::from_bipolar(&b));
+        assert_eq!(ba.permute(7).permute(D - 7), ba);
+        assert_eq!(ba.bind(&bb).bind(&bb), ba);
+    }
 
     #[test]
     fn symbols_are_deterministic_and_distinct() {

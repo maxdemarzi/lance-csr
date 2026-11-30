@@ -47,12 +47,18 @@ async fn main() {
         })
         .collect();
     let t = Instant::now();
-    let recs: Vec<_> = feats.iter().map(|f| fpe.joint(ROLES.iter().copied().zip(f.iter().copied()))).collect();
+    let recs: Vec<_> = feats
+        .iter()
+        .map(|f| fpe.joint(ROLES.iter().copied().zip(f.iter().copied())))
+        .collect();
     let mut idx = ComplexIndex::new_centered(dim, fit_center(&recs[..recs.len().min(50_000)]));
     for r in recs {
         idx.add(r);
     }
-    println!("n = {n}, complex dim = {dim}; encoded and indexed in {:.1}s", t.elapsed().as_secs_f64());
+    println!(
+        "n = {n}, complex dim = {dim}; encoded and indexed in {:.1}s",
+        t.elapsed().as_secs_f64()
+    );
 
     let dir = std::env::temp_dir().join(format!("lance_hamming_scale_{n}.lance"));
     let _ = std::fs::remove_dir_all(&dir);
@@ -62,7 +68,10 @@ async fn main() {
     println!("saved to Lance in {:.1}s", t.elapsed().as_secs_f64());
     let t = Instant::now();
     build_hamming_index(&uri, parts).await.unwrap();
-    println!("built the IVF_FLAT Hamming index ({parts} partitions) in {:.1}s", t.elapsed().as_secs_f64());
+    println!(
+        "built the IVF_FLAT Hamming index ({parts} partitions) in {:.1}s",
+        t.elapsed().as_secs_f64()
+    );
 
     let queries = 100usize;
     let qs: Vec<(usize, _)> = (0..queries)
@@ -72,16 +81,30 @@ async fn main() {
             for x in f.iter_mut() {
                 *x += uniform(&mut st) * noise;
             }
-            (target, fpe.joint(ROLES.iter().copied().zip(f.iter().copied())))
+            (
+                target,
+                fpe.joint(ROLES.iter().copied().zip(f.iter().copied())),
+            )
         })
         .collect();
 
     let t = Instant::now();
-    let exact: Vec<Vec<usize>> = qs.iter().map(|(_, q)| idx.search(q, n, 10).into_iter().map(|h| h.id).collect()).collect();
-    println!("exact scan (all {n} re-ranked): {:.1} ms/query", 1e3 * t.elapsed().as_secs_f64() / queries as f64);
+    let exact: Vec<Vec<usize>> = qs
+        .iter()
+        .map(|(_, q)| idx.search(q, n, 10).into_iter().map(|h| h.id).collect())
+        .collect();
+    println!(
+        "exact scan (all {n} re-ranked): {:.1} ms/query",
+        1e3 * t.elapsed().as_secs_f64() / queries as f64
+    );
 
     let report = |name: &str, found: &[Vec<usize>], secs: f64| {
-        let r1 = qs.iter().zip(found).filter(|((t, _), f)| f.first() == Some(t)).count() as f64 / queries as f64;
+        let r1 = qs
+            .iter()
+            .zip(found)
+            .filter(|((t, _), f)| f.first() == Some(t))
+            .count() as f64
+            / queries as f64;
         let ov: f64 = exact
             .iter()
             .zip(found)
@@ -91,21 +114,37 @@ async fn main() {
             })
             .sum::<f64>()
             / queries as f64;
-        println!("{name:<44} recall@1 {r1:.2}  overlap@10 {ov:.3}  {:.1} ms/query", 1e3 * secs / queries as f64);
+        println!(
+            "{name:<44} recall@1 {r1:.2}  overlap@10 {ov:.3}  {:.1} ms/query",
+            1e3 * secs / queries as f64
+        );
     };
 
     let t = Instant::now();
-    let mem: Vec<Vec<usize>> = qs.iter().map(|(_, q)| idx.search(q, 200, 10).into_iter().map(|h| h.id).collect()).collect();
-    report("in-memory Hamming scan, 200 candidates", &mem, t.elapsed().as_secs_f64());
+    let mem: Vec<Vec<usize>> = qs
+        .iter()
+        .map(|(_, q)| idx.search(q, 200, 10).into_iter().map(|h| h.id).collect())
+        .collect();
+    report(
+        "in-memory Hamming scan, 200 candidates",
+        &mem,
+        t.elapsed().as_secs_f64(),
+    );
 
     for nprobes in [4usize, 16, 64] {
         let t = Instant::now();
         let mut found = Vec::new();
         for (_, q) in &qs {
-            let ids = hamming_candidates(&uri, &idx.query_code_bytes(q), 200, nprobes).await.unwrap();
+            let ids = hamming_candidates(&uri, &idx.query_code_bytes(q), 200, nprobes)
+                .await
+                .unwrap();
             found.push(idx.rerank(q, &ids, 10).into_iter().map(|h| h.id).collect());
         }
-        report(&format!("Lance IVF_FLAT Hamming nprobes={nprobes}, 200 cand."), &found, t.elapsed().as_secs_f64());
+        report(
+            &format!("Lance IVF_FLAT Hamming nprobes={nprobes}, 200 cand."),
+            &found,
+            t.elapsed().as_secs_f64(),
+        );
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

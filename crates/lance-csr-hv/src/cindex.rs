@@ -225,9 +225,17 @@ impl ComplexIndex {
             .iter()
             .copied()
             .filter(|&i| i < self.recs.len() && !self.deleted[i])
-            .map(|id| CHit { id, score: query.cosine(&self.recs[id]) })
+            .map(|id| CHit {
+                id,
+                score: query.cosine(&self.recs[id]),
+            })
             .collect();
-        hits.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal).then(a.id.cmp(&b.id)));
+        hits.sort_by(|a, b| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(a.id.cmp(&b.id))
+        });
         hits.dedup_by_key(|h| h.id);
         hits.truncate(k);
         hits
