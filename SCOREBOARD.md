@@ -19,6 +19,20 @@ Rules:
 
 Source: `experiments/phase3/ogbn_arxiv_run1.out` (ridge, MLP), `ogbn_arxiv_sage.out` (GraphSAGE; one seed, best epoch 324, so within noise of the published 0.715). No published HDC number has been compared yet (HDGL, VS-Graph protocols not checked).
 
+## Node classification: Cora / Citeseer / Pubmed (Planetoid splits, test accuracy %, HDGL protocol)
+
+| Method | Cora | Citeseer | Pubmed |
+|---|---|---|---|
+| Ours: ridge on raw features | 56.8 | 62.1 | 72.7 |
+| Ours: ridge after 1-hop propagation | 78.1 | 69.6 | 78.0 |
+| Ours: ridge after 2-hop propagation (sum-only statistics, SGC-like) | **80.4** | **71.7** | **79.5** |
+| Ours: HV bundle of sign codes over self + 2 hops (10 seeds, sd <= 0.8) | 77.0 | 70.6 | 77.1 |
+| Published HDGL (WSDM 2025, Table 2) | 79.5 | 70.0 | 76.8 |
+| Published RelHD | 78.9 | 69.3 | 69.1 |
+| Published SGC / GCN / GAT | 79.8 / 81.9 / 82.8 | 68.5 / 70.3 / 72.0 | 75.4 / 79.0 / 79.1 |
+
+Source: `experiments/phase3/planetoid_hd.out`. My HV bundle is my own reading of HDGL's abstract, not the authors' code. My random-Fourier variant scored 17-37% (a scaling bug of mine) and is not reported. One split (the standard one), ridge penalty by validation accuracy.
+
 ## Molecule property prediction: OGB ogbg-molhiv (scaffold split, test ROC-AUC; one fixed split; 95% bootstrap CI over the 4,113 test molecules)
 
 | Method | Test ROC-AUC (95% CI) |
