@@ -1714,3 +1714,13 @@ Only 1-6% of rows have any triangle role. Base + motif: 0.723 (config 0.1, 63; b
 TabICL test AP 0.558. Same test rows: HistGB full training set on all columns 0.731 (base) / 0.770 (with cluster features) / 0.739 (top-100 columns); HistGB trained on the SAME 10,000-row context, 100 columns: 0.737.
 - TabICL loses to boosting by about 0.18 AP on identical data. Boosting on only 10,000 rows (0.737) matches boosting on all 169,438 (0.739), so the context size is not what holds TabICL back; the likely causes are that the 100 columns are heavy-tailed rank-normal features with a strong temporal shift and that TabICL's pretraining prior does not match this feature structure. Only one run, one context size, no tuning of the number of estimators; I did not test larger contexts or all 521 columns.
 - Conclusion: a tabular foundation model is not a shortcut on these aggregated graph features.
+
+### Tuned GNN (`experiments/phase3/gnn_ellpp.py`; directed GraphSAGE, 3 layers, hidden 128, lr 5e-3, 150 epochs, 2 seeds; env-var driven)
+Test AP 0.653 (sd 0.011; seeds 0.664 and 0.642; new addresses 0.657); val AP 0.929 / 0.932; best epochs 139 and 149 of 150, so still undertrained. The untuned GNN's 0.493 understated what a GNN can do. A tuned GNN is roughly level with the MLP on aggregated features (0.65-0.68), below boosting on neighbour + transaction aggregates (0.723) and on the cluster-feature model (0.770, live labels). Correction: 'GNNs do not compete' was too strong; they get within about 0.07 of the best feature model. A 300-epoch single-seed run is in `gnn_long.out`.
+
+## FINAL STATUS 3 addendum (later findings)
+- Centralities: the bundle helps boosting by about +0.05 under small configurations (supersedes item 3 above and the ablation-table text claiming it hurts); PageRank-reverse and 2-hop out paths carry most of it; degree alone adds nothing.
+- Common-input cluster labels: boosting 0.770 vs 0.723, but only with live label feedback (frozen pool 0.730). Cluster label homophily 0.995 within labelled pairs (chance 0.898).
+- No gain: hops-to-nearest-illicit, triangle motifs, pass-through chains, TabICL (0.558).
+- Federation: averaging raw boosting scores stays within 0.02-0.04 of pooled under non-IID splits; the ridge's distinct edge is exact cheap deletion.
+- Tuned GNN: 0.653 (above).
