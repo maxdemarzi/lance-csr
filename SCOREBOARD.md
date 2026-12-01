@@ -50,19 +50,21 @@ Sources: `experiments/phase3/planetoid_hd.out`, `planetoid_hd2.out`. My GCN and 
 
 Sources: `experiments/phase3/ogbg_molhiv.out`, `ogbg_molhiv2.out`. Paired bootstrap over the same test molecules (`ogbg_molhiv3.out`): the Morgan forest beats the HV sketch by 0.047 AUC (95% CI 0.005 to 0.087), and beats WL-1 counts + ridge by 0.027 (CI -0.013 to 0.066, not established); HV sketch vs WL-1 counts + ridge is -0.020 (CI -0.055 to 0.015, not established). Bond types ignored in the WL tokens; model hyperparameters picked on validation AUC.
 
-## Review-fraud graphs: YelpChi and Amazon (GADBench fully-supervised protocol, own implementation; 40/20/40 split, 3 seeds; AUPRC / AUROC)
+## Review-fraud graphs: YelpChi and Amazon (GADBench fully-supervised protocol, own implementation; AUPRC % / AUROC %)
 
-| Dataset, inputs | HV-style sum-only ridge | MLP | Boosting |
-|---|---|---|---|
-| YelpChi, own features | 0.508 / 0.835 | 0.607 / 0.869 | **0.813 / 0.943** |
-| YelpChi, + 1-hop mean | 0.568 / 0.859 | 0.694 / 0.895 | **0.850 / 0.955** |
-| YelpChi, + per-relation means | 0.592 / 0.878 | 0.746 / 0.920 | **0.891 / 0.970** |
-| YelpChi, + per-relation + 2-hop | 0.588 / 0.874 | 0.749 / 0.920 | **0.896 / 0.971** |
-| Amazon, own features | 0.853 / 0.973 | 0.881 / 0.978 | **0.907 / 0.986** |
-| Amazon, + 1-hop mean | 0.861 / 0.974 | 0.884 / 0.978 | **0.918 / 0.986** |
-| Amazon, + per-relation + 2-hop | 0.811 / 0.964 | 0.873 / 0.976 | **0.915 / 0.987** |
+Split: 70% train / 10% validation / 20% test, stratified, 3 seeds (GADBench Table 3 gives 70% training for these two; the 1:2 validation:test split is my assumption). Amazon: labelled nodes only (index 3305 on, 8,639 nodes, 9.5% fraud), as in GADBench.
 
-Source: `experiments/phase3/gad_fraud.out`. Data from the CARE-GNN repo (Apache-2.0). Not compared with GADBench's published numbers.
+| Dataset, inputs | HV-style sum-only ridge | MLP | Boosting | Published GADBench (AUPRC %, tuned models) |
+|---|---|---|---|---|
+| YelpChi, own features | 52.7 / 83.9 | 64.9 / 88.5 | **84.4 / 95.4** | XGBoost 84.00, RF 77.77, MLP 47.68 |
+| YelpChi, + 1-hop mean | 58.5 / 86.3 | 73.9 / 91.4 | **88.1 / 96.5** | |
+| YelpChi, + per-relation means | 61.2 / 88.5 | 79.9 / 94.1 | **91.9 / 97.8** | |
+| YelpChi, + per-relation + 2-hop | 61.7 / 88.3 | 80.0 / 93.9 | **92.2 / 97.9** | XGB-Graph (tree + neighbour aggregation) 91.11, GraphSAGE 46.64, BWGNN 61.53 |
+| Amazon, own features | 84.5 / 97.3 | 91.7 / 98.0 | **93.6 / 98.6** | XGBoost 91.88, RF 91.18, MLP 87.34 |
+| Amazon, + 1-hop mean | 89.3 / 97.9 | 92.4 / 98.3 | **94.2 / 99.0** | |
+| Amazon, + per-relation + 2-hop | 87.9 / 97.2 | 92.4 / 98.2 | **94.5 / 99.0** | XGB-Graph 93.33, GraphSAGE 82.45 |
+
+Sources: `experiments/phase3/gad_fraud.out` (this protocol), `gad_fraud_run1_40_20_40.out` (earlier 40/20/40 run, superseded); published numbers from GADBench (NeurIPS 2023, arXiv 2306.12251, Table 4, fully supervised, 100-trial random search). My tree results land within 0-2 points of the published XGBoost and XGB-Graph rows, so the harness is plausible; my MLP is well above their (tuned) MLP on Yelp, which I did not investigate.
 
 ## Fraud and risk, real data (internal)
 
