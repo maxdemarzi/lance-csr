@@ -86,6 +86,21 @@ Own implementation (`experiments/phase3/gad_other.py`, `gad_other.out`; data con
 
 Reading: neighbour means lift every model on Tolokers, Questions and T-Finance, boosting most; Reddit has no signal for any model (all near the 3.3% base rate). My boosting is at or above the published XGB-Graph on all four, by about 5 points on Tolokers and Questions, which I have not verified against GADBench's own code (their tuning, their 10 runs vs my 3 splits, and the mask train ratios in the released files, 50/50/40% for Tolokers/Questions/T-Finance, differ from the ratios in their Table 3). Treat the margin as "matches or modestly exceeds", not as a confirmed win. Ridge trails MLP and boosting everywhere, as before.
 
+## Sum-only model improved with HDC-style level + binding encodings (fully supervised, AUPRC %, same splits as the tables above)
+
+`experiments/phase3/gad_levels.py`, `gad_levels_yelp.py`. Input: own + neighbour means (own+1+2hop; Yelp/Amazon own+per-relation+2hop; Questions/Reddit cut to the 120 columns most correlated with the label on the training rows). Encoding: each feature quantile-binned to 16 levels (thermometer / unary level code, 15 bits per feature), plus 4,000 random feature pairs whose (level, level) cell is hashed with a random sign into 6,144 buckets (binding of two level codes, bundled); ridge on top (class-balanced, sums only: exact federation and deletion are kept). Fourier = the earlier random-Fourier-feature ridge.
+
+| Dataset | Fourier ridge | Level ridge | Level + pair ridge | MLP | Boosting | Published XGB-Graph |
+|---|---|---|---|---|---|---|
+| Tolokers | 50.4 | 52.9 | **54.5** | 53.5 | 59.0 | 53.92 |
+| T-Finance | 79.4 | 82.1 | **87.7** | 86.2 | 90.2 | 90.12 |
+| Questions (120 cols) | 11.6 | **16.3** | 15.3 | 17.9 (all cols) | 23.5 (all cols) | 18.19 |
+| YelpChi | 61.7 | 63.5 | **69.1** | 80.0 | 92.2 | 91.11 |
+| Amazon | 87.9 | 89.5 | 89.2 | 92.4 | 94.5 | 93.33 |
+| Reddit | 7.1 | 6.4 | 5.9 | 6.9 | 6.2 | 5.29 |
+
+Reading: the level code is a per-feature piecewise-constant (additive) model and the hashed pairs add pairwise interactions; together they lift the sum-only ridge by 2-8 points on every dataset that has signal and make it match or beat the MLP on Tolokers and T-Finance. It still trails boosting on all of them (by 4.5 points on Tolokers, 2.5 on T-Finance, 23 on YelpChi), so the remaining gap is higher-order interactions and thresholds that trees find. Reddit has no signal. Tolokers/T-Finance/Questions/Reddit use 3 of the official masks; Yelp/Amazon use my 3 seeds.
+
 ## Fraud and risk, real data (internal)
 
 | Benchmark | Metric | HV | MLP | Boosting | GNN | Other | Evidence |
