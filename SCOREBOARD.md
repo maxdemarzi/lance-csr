@@ -15,7 +15,7 @@ Rules:
 |---|---|---|---|---|
 | own features | 0.523 | **0.546** | n/a | MLP 0.555 |
 | + 1-hop neighbour mean | 0.624 | **0.658** | n/a | |
-| + 2-hop neighbour mean | 0.655 | 0.691 | **0.719 ± 0.001** (500 epochs, 3 seeds: 0.7201, 0.7176, 0.7187; first run 0.540 had a sum-not-mean bug) | GraphSAGE 0.715, GCN 0.717 |
+| + 2-hop neighbour mean | 0.655 (multi-hop D=8192 ridge 0.687; + Correct-and-Smooth **0.704**) | 0.691 | **0.719 ± 0.001** (500 epochs, 3 seeds: 0.7201, 0.7176, 0.7187; first run 0.540 had a sum-not-mean bug) | GraphSAGE 0.715, GCN 0.717 |
 
 Source: `experiments/phase3/ogbn_arxiv_run1.out` (ridge, MLP), `ogbn_arxiv_sage.out` (GraphSAGE seed 0; seeds 1-2 in `ogbn_arxiv_sage_seeds12.out`; mean 0.7188, about 0.4 points above the published 0.7149). No published HDC number has been compared yet (HDGL, VS-Graph protocols not checked).
 
@@ -68,6 +68,23 @@ Split: 70% train / 10% validation / 20% test, stratified, 3 seeds (GADBench Tabl
 | Amazon, + per-relation + 2-hop | 87.9 / 97.2 | 92.4 / 98.2 | **94.5 / 99.0** | XGB-Graph 93.33, GraphSAGE 82.45 |
 
 Sources: `experiments/phase3/gad_fraud.out` (this protocol), `gad_fraud_run1_40_20_40.out` (earlier 40/20/40 run, superseded); published numbers from GADBench (NeurIPS 2023, arXiv 2306.12251, Table 4, fully supervised, 100-trial random search). My tree results land within 0-2 points of the published XGBoost and XGB-Graph rows, so the harness is plausible; my MLP is well above their (tuned) MLP on Yelp, which I did not investigate.
+
+## GADBench other datasets (official split masks, 3 of the 10 fully-supervised splits and 3 of the 10 semi-supervised splits; test AUPRC %)
+
+Own implementation (`experiments/phase3/gad_other.py`, `gad_other.out`; data converted from GADBench's DGL files in WSL, `gad_convert.py`). Inputs: own features, + 1-hop mean, + 1+2-hop means (homogeneous symmetrised graph). Models: sum-only Fourier ridge (D=1024), MLP, boosting (3 configs picked by validation AUPRC). Published = GADBench Table 4 (fully supervised, tuned by random search, 10 runs). The semi-supervised table was not read, so semi rows have no published comparison.
+
+| Dataset, setting | Ridge | MLP | Boosting (own+1+2hop) | Boosting (own only) | Published GADBench (AUPRC) |
+|---|---|---|---|---|---|
+| Reddit, full | 6.7 | 6.9 | 6.2 | 6.0 | MLP 5.91, XGBoost 5.56, XGB-Graph 5.29, best (NA) 9.70 |
+| Tolokers, full | 50.4 | 53.5 | **59.0** | 43.6 | MLP 38.29, XGBoost 40.05, XGB-Graph 53.92, NA 51.06 |
+| Questions, full | 8.5 | 17.9 | **23.5** | 19.4 | MLP 15.34, XGBoost 16.24, XGB-Graph 18.19, BWGNN 18.57 |
+| T-Finance, full | 79.4 | 86.2 | **90.2** | 82.4 | MLP 74.21, XGBoost 82.64, XGB-Graph 90.12, BernNet 89.17 |
+| Reddit, semi (100 labels) | 3.9 | 4.5 | 4.2 | 4.3 | not read |
+| Tolokers, semi | 35.5 | 37.7 | 35.4 | 32.2 | not read |
+| Questions, semi | 5.6 | 8.8 | 7.0 | 9.0 | not read |
+| T-Finance, semi | 66.6 | 75.7 | 79.7 | 66.2 | not read |
+
+Reading: neighbour means lift every model on Tolokers, Questions and T-Finance, boosting most; Reddit has no signal for any model (all near the 3.3% base rate). My boosting is at or above the published XGB-Graph on all four, by about 5 points on Tolokers and Questions, which I have not verified against GADBench's own code (their tuning, their 10 runs vs my 3 splits, and the mask train ratios in the released files, 50/50/40% for Tolokers/Questions/T-Finance, differ from the ratios in their Table 3). Treat the margin as "matches or modestly exceeds", not as a confirmed win. Ridge trails MLP and boosting everywhere, as before.
 
 ## Fraud and risk, real data (internal)
 
