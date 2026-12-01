@@ -79,10 +79,10 @@ Own implementation (`experiments/phase3/gad_other.py`, `gad_other.out`; data con
 | Tolokers, full | 50.4 | 53.5 | **59.0** | 43.6 | MLP 38.29, XGBoost 40.05, XGB-Graph 53.92, NA 51.06 |
 | Questions, full | 8.5 | 17.9 | **23.5** | 19.4 | MLP 15.34, XGBoost 16.24, XGB-Graph 18.19, BWGNN 18.57 |
 | T-Finance, full | 79.4 | 86.2 | **90.2** | 82.4 | MLP 74.21, XGBoost 82.64, XGB-Graph 90.12, BernNet 89.17 |
-| Reddit, semi (100 labels) | 3.9 | 4.5 | 4.2 | 4.3 | not read |
-| Tolokers, semi | 35.5 | 37.7 | 35.4 | 32.2 | not read |
-| Questions, semi | 5.6 | 8.8 | 7.0 | 9.0 | not read |
-| T-Finance, semi | 66.6 | 75.7 | 79.7 | 66.2 | not read |
+| Reddit, semi (100 labels) | 3.9 | 4.5 | 4.2 | 4.3 | XGBoost 4.1, NA 4.1, best GNN 4.9 (Table 11, default hparams) |
+| Tolokers, semi | 35.5 | 37.7 | 35.4 | 32.2 | XGBoost 31.0, NA 31.2, GHRN 35.9, BWGNN 35.3 |
+| Questions, semi | 5.6 | 8.8 | 7.0 | 9.0 | XGBoost 9.1, NA 10.1, RF 11.3 |
+| T-Finance, semi | 66.6 | 75.7 | 79.7 | 66.2 | XGBoost 70.9, NA 73.9, BGNN 75.8 |
 
 Reading: neighbour means lift every model on Tolokers, Questions and T-Finance, boosting most; Reddit has no signal for any model (all near the 3.3% base rate). My boosting is at or above the published XGB-Graph on all four, by about 5 points on Tolokers and Questions, which I have not verified against GADBench's own code (their tuning, their 10 runs vs my 3 splits, and the mask train ratios in the released files, 50/50/40% for Tolokers/Questions/T-Finance, differ from the ratios in their Table 3). Treat the margin as "matches or modestly exceeds", not as a confirmed win. Ridge trails MLP and boosting everywhere, as before.
 
