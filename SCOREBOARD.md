@@ -31,10 +31,13 @@ Source: `experiments/phase3/ogbn_arxiv_run1.out` (ridge, MLP), `ogbn_arxiv_sage.
 | Ours: GCN (my run), standard split / random splits | 82.4 / 80.4 ± 1.3 | 71.3 / 69.3 ± 1.3 | 78.8 / 79.4 ± 2.3 |
 | Ours: SGC (my run), standard split / random splits | 79.9 / 77.1 ± 1.7 | 69.1 / 65.0 ± 1.7 | 76.7 / 77.3 ± 2.6 |
 | Published HDGL (WSDM 2025, Table 2) | 79.5 | 70.0 | 76.8 |
+| HDGL authors' recipe, my port, train+val nodes (640 / 620 / 560 labels), 10 instantiations | 79.1 ± 1.0 | 70.9 ± 0.7 | 76.0 ± 0.6 |
+| same port, train nodes only (140 / 120 / 60 labels) | 74.6 ± 1.3 | 61.9 ± 1.4 | 72.4 ± 1.4 |
+| my 2-hop ridge, train+val (same labels as the HDGL row above) | 86.6 | 77.2 | 82.5 |
 | Published RelHD | 78.9 | 69.3 | 69.1 |
 | Published SGC / GCN / GAT | 79.8 / 81.9 / 82.8 | 68.5 / 70.3 / 72.0 | 75.4 / 79.0 / 79.1 |
 
-Sources: `experiments/phase3/planetoid_hd.out`, `planetoid_hd2.out`. My GCN and SGC runs reproduce the published GCN and SGC numbers within about 1 point, so the harness is sound. Random splits: 20 labels per class, 500 validation, 1,000 test, 10 draws. My HV bundle is my reading of HDGL's abstract, not the authors' code.
+Sources: `experiments/phase3/planetoid_hd.out`, `planetoid_hd2.out`. My GCN and SGC runs reproduce the published GCN and SGC numbers within about 1 point, so the harness is sound. Random splits: 20 labels per class, 500 validation, 1,000 test, 10 draws. My HV bundle is my reading of HDGL's abstract, not the authors' code. HDGL's authors fit on train+val nodes, their baselines on train only; with equal labels the plain ridge is 6-7 points above HDGL (`hdgl_port.py`, `planetoid_trval.py`; port of the authors' MIT-licensed notebook, reproduces the paper within about 1 point).
 
 ## Molecule property prediction: OGB ogbg-molhiv (scaffold split, test ROC-AUC; one fixed split; 95% bootstrap CI over the 4,113 test molecules)
 
@@ -48,11 +51,11 @@ Sources: `experiments/phase3/planetoid_hd.out`, `planetoid_hd2.out`. My GCN and 
 | Morgan counts + boosting | 0.746 (0.691-0.797) |
 | Published GCN / GIN / GIN + virtual node (OGB leaderboard) | 0.7606 / 0.7558 / 0.7707 |
 
-Sources: `experiments/phase3/ogbg_molhiv.out`, `ogbg_molhiv2.out`. Paired bootstrap over the same test molecules (`ogbg_molhiv3.out`): the Morgan forest beats the HV sketch by 0.047 AUC (95% CI 0.005 to 0.087), and beats WL-1 counts + ridge by 0.027 (CI -0.013 to 0.066, not established); HV sketch vs WL-1 counts + ridge is -0.020 (CI -0.055 to 0.015, not established). Bond types ignored in the WL tokens; model hyperparameters picked on validation AUC.
+Sources: `experiments/phase3/ogbg_molhiv.out`, `ogbg_molhiv2.out`. Paired bootstrap over the same test molecules (`ogbg_molhiv3.out`): the Morgan forest beats the HV sketch by 0.047 AUC (95% CI 0.005 to 0.087), and beats WL-1 counts + ridge by 0.027 (CI -0.013 to 0.066, not established); HV sketch vs WL-1 counts + ridge is -0.020 (CI -0.055 to 0.015, not established). Bond types ignored in the WL tokens; model hyperparameters picked on validation AUC. Five randomised scaffold splits (`ogbg_molhiv4.out`), mean ± sd test AUC: HV sketch 0.804 ± 0.004, WL counts 0.807 ± 0.005, Morgan + ridge 0.812 ± 0.017, Morgan + forest 0.855 ± 0.008; the forest is best on all 6 splits.
 
 ## Review-fraud graphs: YelpChi and Amazon (GADBench fully-supervised protocol, own implementation; AUPRC % / AUROC %)
 
-Split: 70% train / 10% validation / 20% test, stratified, 3 seeds (GADBench Table 3 gives 70% training for these two; the 1:2 validation:test split is my assumption). Amazon: labelled nodes only (index 3305 on, 8,639 nodes, 9.5% fraud), as in GADBench.
+Split: 70% train / 10% validation / 20% test, stratified, 3 seeds (GADBench Table 3 gives 70% training for these two; the 1:2 validation:test split is my assumption). MLP check (`gad_mlp_check.out`): no choice of input scaling, class weighting, width or epochs brings my MLP down to the published 47.7 (Yelp) / 87.3 (Amazon); it stays at 58-61 / 91-92 on own features (the check's own-feature baseline reads 61.1 on Yelp against 64.9 in the table: it standardises on train rows only), so the published MLP cells are not reproducible by me and should not be compared. Amazon: labelled nodes only (index 3305 on, 8,639 nodes, 9.5% fraud), as in GADBench.
 
 | Dataset, inputs | HV-style sum-only ridge | MLP | Boosting | Published GADBench (AUPRC %, tuned models) |
 |---|---|---|---|---|
