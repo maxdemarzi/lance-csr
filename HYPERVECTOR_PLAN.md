@@ -1771,3 +1771,17 @@ AUPRC / AUROC (%): YelpChi boosting own 84.4/95.4, + per-relation + 2-hop 92.2/9
 
 ## ogbn-arxiv GraphSAGE, 3 seeds (2026-11-30)
 Seeds 1 and 2 finished (500 epochs, best epochs 219 and 344): test 0.7176 and 0.7187. With seed 0 (0.7201) the mean is 0.7188, sd 0.001. About 0.4 points above the published GraphSAGE 0.7149 (likely tuning/normalisation differences); the ordering GraphSAGE > MLP 0.691 > sum-only ridge 0.655 holds with seed spread far smaller than the gaps. Closes the one-seed caveat.
+
+## Open items 1-3 closed (2026-11-30)
+**1. HDGL authors' code (github.com/Abhishek-Dalvi410/HDGL, MIT; read, not run: `experiments/phase3/hdgl_port.py` is my numpy port of their notebook recipe; DGL not needed).** Recipe: row-normalised features, sign(xQ + lambda) with lambda~U(-2,2), D=50,000 (20,000 Pubmed), 11 one-hop / 21 two-hop neighbours sampled with replacement, bundle by sum-then-sign, rotate by 1 and 2, bind by product, class vectors = random bipolar start + bundle of fit nodes + 0.1 tie-break, nearest class by Hamming.
+10 instantiations, standard splits (`hdgl_port.out`):
+| | Cora | Citeseer | Pubmed |
+|---|---|---|---|
+| port, train+val nodes (authors' protocol) | 79.1 ± 1.0 | 70.9 ± 0.7 | 76.0 ± 0.6 |
+| paper Table 2 | 79.5 ± 0.7 | 70.0 ± 0.6 | 76.8 ± 1.1 |
+| port, train nodes only | 74.6 ± 1.3 | 61.9 ± 1.4 | 72.4 ± 1.4 |
+| my plain ridge, 2-hop features, train only (140/120/60 labels) | 80.4 | 71.7 | 79.5 |
+| same ridge, train+val (640/620/560 labels) (`planetoid_trval.py`) | 86.6 | 77.2 | 82.5 |
+Findings: (a) the port reproduces the paper within about 1 point, so my earlier "my reading of HDGL" caveat is closed: my earlier bundle (1-3 points below ridge) was not a worse implementation, HDGL itself is below ridge. (b) The paper's HDGL uses train AND validation nodes for fitting (640 labels on Cora) while its GCN/GAT/SGC baselines train on 140; on equal labels HDGL falls 4-9 points. (c) Like for like (same labels) the plain 2-hop ridge beats HDGL by 6-7 points on all three datasets. HDGL's one-pass property is real, but a sum-only ridge is equally one-pass (sufficient statistics) and more accurate.
+**2. ogbg-molhiv, more splits (`ogbg_molhiv4.py`, `ogbg_molhiv4.out`).** Official scaffold split plus 5 randomised scaffold splits (80/10/10, seeds 0-4), test AUC mean ± sd over the 5: HV sketch 0.804 ± 0.004, WL-1 counts 0.807 ± 0.005, Morgan + ridge 0.812 ± 0.017, Morgan + random forest 0.855 ± 0.008 (official split: 0.762 / 0.782 / 0.747 / 0.809). The forest is best on every one of the 6 splits, by 0.04-0.05 over the sketch; sketch ≈ WL counts on all. The one-split caveat is closed; the official split is simply harder than random scaffold splits for every model.
+**3. Yelp/Amazon MLP vs published (`gad_mlp_check.py`, `gad_mlp_check.out`).** Own features, 3 seeds, AUPRC: Yelp 61.1 (mine), 57.7 raw inputs, 60.8 no pos_weight, 59.4 raw + no pos_weight, 58.7 GADBench-like (raw, no pos_weight, 64x2, 100 epochs, lr 0.01), 60.0 the same standardised; published MLP 47.7. Amazon 91.4 / 91.1 / 92.3 / 92.4 / 92.4 / 92.1 vs published 87.3. Input scaling, class weighting, width and training length do not explain the gap (all within about 3 points of each other); my MLP is stable at 58-61 on Yelp and 91-92 on Amazon. I cannot reproduce the published MLP, so I treat those two published MLP cells as not comparable (their MLP settings or split details differ in ways I cannot see) and keep the boosting comparison, which does match within 0-2 points.
