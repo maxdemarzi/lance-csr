@@ -172,3 +172,5 @@ Source: `experiments/phase1/tu_official.out`. Standard (non-cleaned) splits were
 | Benchmark | Why |
 |---|---|
 | LDBC SNB traversal speed | Dropped as not applicable: our branch adds only the hypervector crate and leaves the lance-csr query engine unchanged (diff vs upstream is additive, 1 line removed), so this benchmark would re-measure upstream code. Rerun only if we change the engine. |
+
+Note (YelpChi level+pair follow-up, 2026-12-01): 32k pairs 71.6, pairs+triples 70.7, neighbour std 68.7 vs 70.3 for 16k pairs at 8,192 buckets; the earlier 73.5 used 16,384 buckets, so bucket count matters more than pair or triple count. See HYPERVECTOR_PLAN.md.
