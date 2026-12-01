@@ -48,7 +48,7 @@ Sources: `experiments/phase3/planetoid_hd.out`, `planetoid_hd2.out`. My GCN and 
 | Morgan counts + boosting | 0.746 (0.691-0.797) |
 | Published GCN / GIN / GIN + virtual node (OGB leaderboard) | 0.7606 / 0.7558 / 0.7707 |
 
-Sources: `experiments/phase3/ogbg_molhiv.out`, `ogbg_molhiv2.out`. Every interval overlaps most others (about 80 test positives), so only the gap between the forest and the weakest models is borderline. Bond types ignored in the WL tokens; model hyperparameters picked on validation AUC.
+Sources: `experiments/phase3/ogbg_molhiv.out`, `ogbg_molhiv2.out`. Paired bootstrap over the same test molecules (`ogbg_molhiv3.out`): the Morgan forest beats the HV sketch by 0.047 AUC (95% CI 0.005 to 0.087), and beats WL-1 counts + ridge by 0.027 (CI -0.013 to 0.066, not established); HV sketch vs WL-1 counts + ridge is -0.020 (CI -0.055 to 0.015, not established). Bond types ignored in the WL tokens; model hyperparameters picked on validation AUC.
 
 ## Review-fraud graphs: YelpChi and Amazon (GADBench fully-supervised protocol, own implementation; 40/20/40 split, 3 seeds; AUPRC / AUROC)
 
