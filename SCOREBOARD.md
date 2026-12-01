@@ -15,9 +15,9 @@ Rules:
 |---|---|---|---|---|
 | own features | 0.523 | **0.546** | n/a | MLP 0.555 |
 | + 1-hop neighbour mean | 0.624 | **0.658** | n/a | |
-| + 2-hop neighbour mean | 0.655 | 0.691 | **0.720** (500 epochs, one seed; first run 0.540 had a sum-not-mean bug) | GraphSAGE 0.715, GCN 0.717 |
+| + 2-hop neighbour mean | 0.655 | 0.691 | **0.719 ± 0.001** (500 epochs, 3 seeds: 0.7201, 0.7176, 0.7187; first run 0.540 had a sum-not-mean bug) | GraphSAGE 0.715, GCN 0.717 |
 
-Source: `experiments/phase3/ogbn_arxiv_run1.out` (ridge, MLP), `ogbn_arxiv_sage.out` (GraphSAGE; one seed, best epoch 324, so within noise of the published 0.715). No published HDC number has been compared yet (HDGL, VS-Graph protocols not checked).
+Source: `experiments/phase3/ogbn_arxiv_run1.out` (ridge, MLP), `ogbn_arxiv_sage.out` (GraphSAGE seed 0; seeds 1-2 in `ogbn_arxiv_sage_seeds12.out`; mean 0.7188, about 0.4 points above the published 0.7149). No published HDC number has been compared yet (HDGL, VS-Graph protocols not checked).
 
 ## Node classification: Cora / Citeseer / Pubmed (test accuracy %, HDGL protocol)
 
