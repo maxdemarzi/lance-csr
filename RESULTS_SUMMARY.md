@@ -33,7 +33,7 @@ No hypervector-specific accuracy or explainability advantage over a plain MLP, t
 - Elliptic (internal): my temporal split (train steps 1-29, test 35-49; ridge 0.777, boosting 0.795 test AP) is not GADBench's mask, whose Elliptic file was not available to me; the published 76.9-78.9 is therefore a loose reference only.
 - All AML results are on synthetic data. Real bank-style data, buyer-demand evidence, cross-bank neighbour federation and a privacy mechanism that keeps accuracy remain open and need outside input.
 - Weibo semi-supervised: boosting with neighbour means (85.7-87.1) is far above published XGBoost / NA (62.1 / 69.3) and level with published GCN (86.0); the gap to NA is large and rests on my own aggregation and 3 boosting configs against default hyperparameters.
-- T-Social (5.8M nodes): boosting with 1+2-hop means 92.7 AUPRC fully supervised, below published XGB-Graph (97.3) and RF-Graph (97.6) by about 5 points; semi-supervised 40.4 (masks 34.8 / 53.0 / 33.4) against published XGBoost 6.1 and BGNN 58.2. I did not try aggregations beyond the mean, which is the likeliest reason for the gap.
+- T-Social (5.8M nodes): boosting with 1+2-hop means 92.7 AUPRC fully supervised, below published XGB-Graph (97.3) and RF-Graph (97.6) by about 5 points; semi-supervised 40.4 (masks 34.8 / 53.0 / 33.4) against published XGBoost 6.1 and BGNN 58.2. I tried only the mean aggregation and 3 boosting configs; the cause of the gap is not established.
 - DGraph-Fin comes from a third-party Hugging Face copy (the official site was down); internal use only.
 - Not run: GADBench's own Elliptic masks.
 
