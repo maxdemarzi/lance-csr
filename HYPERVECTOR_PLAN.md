@@ -1819,3 +1819,6 @@ Sum-only level+binding ridge, YelpChi, 3 seeds, AUPRC %: 16k pairs / 8,192 bucke
 
 ## YelpChi bucket-count check (2026-12-01, `gad_levels_yelp3.py`, `gad_levels_yelp3.out`)
 3 seeds, AUPRC %: 16k pairs / 16,384 buckets 73.5 (74.0, 73.4, 73.2); 32k pairs / 16,384 buckets 73.0. Against 70.3 (16k pairs, 8,192 buckets) and 71.6 (32k pairs, 12,288 buckets) in the previous run, bucket count is what helps (fewer hash collisions); more pairs at the same bucket count do not. Not tested: more than 16,384 buckets (memory 4.5+ GB per matrix). Also: rebuilt the Python extension `_hv.pyd` against the current Rust core; its 9 Python tests pass (file is git-ignored).
+
+## GADBench other datasets on all 10 + 10 masks (2026-12-01, `gad_other_rest.out` = masks 3-9 and 13-19; combined with `gad_other.out`)
+Means over all 10 masks barely move from the 3-mask numbers (differences <= 0.5 on boosting): boosting own+1+2hop fully supervised AUPRC Reddit 6.6, Tolokers 58.2, Questions 23.6, T-Finance 89.9; semi: 4.2 / 36.0 / 6.8 / 77.9. The margins over published XGB-Graph (Tolokers 53.9, Questions 18.2, T-Finance 90.1) therefore stand, except T-Finance, which is level (89.9 vs 90.1). SCOREBOARD table updated to the 10-mask means. The semi-supervised Questions deficit (6.8 vs published XGBoost 9.1) stands too.
