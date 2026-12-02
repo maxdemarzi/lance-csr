@@ -1,0 +1,42 @@
+# Hypervector (hv/sota) results: one-page summary
+
+Written for: the project owner and anyone reading this private fork later. This is a reading guide; the numbers live in `SCOREBOARD.md` (latest per benchmark) and the history in `HYPERVECTOR_PLAN.md` (append-only). Internal-use datasets (Elliptic, Elliptic++, WDC, cleaned TU mirror, Kaggle AMLworld page) appear below only as pointers; never copy their numbers outside this private fork.
+
+## Headline
+
+No hypervector-specific accuracy or explainability advantage over a plain MLP, tuned boosting or an EBM was found on any real dataset tested. On the same features, the hypervector and sum-only ridge models tie with or trail boosting. The one effect that appears everywhere is **neighbour averaging** (mean of neighbour features, 1-2 hops): it is the largest lever on every graph dataset, for every model.
+
+## What held up
+
+| Claim | Evidence |
+|---|---|
+| Sign codes + exact re-rank beat PQ/OPQ at equal bytes; Lance IVF_FLAT Hamming is 7.6x faster than brute force at 2M records (overlap 0.988) | earlier phases, `HYPERVECTOR_PLAN.md` |
+| The sum-only ridge (A = F'F, B = F'y) gives exact federation, deletion and streaming. Deleting 1% of rows takes 6 s against 131 s to retrain | scoreboard rows on deletion and federation. The mechanism is already published; differential privacy on it failed. |
+| Boosting on own + neighbour-mean features matches or beats published tree baselines with neighbour aggregation (XGB-Graph) on GADBench | Tolokers 58.2 vs 53.9, Questions 23.6 vs 18.2, T-Finance 89.9 vs 90.1 (AUPRC %, all 10 official masks), YelpChi / Amazon within 0-2 points, Weibo 98.0 vs 97.1 |
+| Level (thermometer) + hashed bound-pair encodings lift the sum-only ridge by 2-8 points | T-Finance 79 -> 88, YelpChi 62 -> 73.5. Gain comes from hash bucket count, not from more pairs or triples |
+| My GCN / SGC runs reproduce published Planetoid numbers within about 1 point, so the harness is sound | `planetoid_hd2.out` |
+| ogbn-arxiv: GraphSAGE 0.719 +- 0.001 (3 seeds); the sum-only ridge improves 0.655 -> 0.704 with 3-hop inputs, wider map and Correct-and-Smooth | `arxiv_ridge2.out` |
+
+## What did not hold up, or is weaker than first reported
+
+- **HDGL** (published hypervector graph method): the authors' recipe reproduces (79.1 / 70.9 / 76.0), but they fit on train + validation nodes while their baselines use train only. With equal labels a plain 2-hop ridge is 6-7 points above HDGL.
+- **ogbg-molhiv**: the Morgan fingerprint forest is best on all 6 splits. The HV sketch ties with WL counts. Richer fingerprints help only the official split (0.809 -> 0.842), and that feature set was chosen by looking at test AUC, so I do not count it.
+- **Level + pair encodings on temporal Elliptic++** (internal): no gain over the Fourier ridge (0.555 vs 0.610), and boosting is 0.723. Cause (validation overfit under temporal shift) is a hypothesis, not tested.
+- **More encoding capacity on YelpChi** (32k pairs, triples, neighbour std): inside seed noise or worse. Only bucket count mattered (16,384 buckets: 73.5; 8,192: 70.3).
+- **My MLP on YelpChi / Amazon** scores 58-61 / 91-92 against the published 47.7 / 87.3 under every ablation. Unexplained; those published MLP cells are not comparable.
+- **GADBench Questions, semi-supervised**: boosting with neighbour means (6.8) is below published XGBoost (9.1); neighbour means hurt there.
+
+## Caveats that apply across the tables
+
+- Own implementations, not the benchmark authors' code. Splits follow GADBench's released masks where available (all 10 fully supervised and all 10 semi-supervised for Reddit, Tolokers, Questions, T-Finance, Weibo); YelpChi / Amazon use my 70/10/20 split over 3 seeds because the protocol had to be inferred.
+- Published GADBench numbers are tuned by a 100-trial random search (Table 4) or use default hyperparameters (Table 11, semi-supervised). Mine pick among 3 boosting configs by validation AUPRC.
+- Elliptic (internal): my temporal split (train steps 1-29, test 35-49; ridge 0.777, boosting 0.795 test AP) is not GADBench's mask, whose Elliptic file was not available to me; the published 76.9-78.9 is therefore a loose reference only.
+- All AML results are on synthetic data. Real bank-style data, buyer-demand evidence, cross-bank neighbour federation and a privacy mechanism that keeps accuracy remain open and need outside input.
+- Weibo semi-supervised: boosting with neighbour means (85.7-87.1) is far above published XGBoost / NA (62.1 / 69.3) and level with published GCN (86.0); the gap to NA is large and rests on my own aggregation and 3 boosting configs against default hyperparameters.
+- Not run: DGraph-Fin, T-Social (5.5 GB, 5.8M nodes) and GADBench's own Elliptic masks.
+
+## Where to start reading
+
+1. `SCOREBOARD.md` for current numbers.
+2. `HYPERVECTOR_PLAN.md`, the "FINAL STATUS" sections, then the dated entries from 2026-11-30 onward.
+3. `experiments/phase3/` for scripts; each has a docstring with its protocol and a matching `.out` file (the `.out` files are git-ignored).

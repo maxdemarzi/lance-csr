@@ -7,7 +7,7 @@ Rules:
 - `HV` = our hypervector method (best variant). The best score in each row is in **bold**.
 - Internal-use datasets (Elliptic, Elliptic++, WDC, cleaned TU mirror, Kaggle AMLworld page) are never published; do not copy these tables outside the private fork.
 - Single runs unless an sd is shown. Boosting run-to-run noise on Elliptic++ is about 0.01; GNN seed sd is about 0.01 and its run-to-run swing with training length is larger.
-- Last updated: 2026-11-30.
+- Last updated: 2026-12-02.
 
 ## Node classification: OGB ogbn-arxiv (official split, test accuracy; ODC-BY data)
 
@@ -79,10 +79,12 @@ Own implementation (`experiments/phase3/gad_other.py`, `gad_other.out`; data con
 | Tolokers, full | 50.6 | 53.8 | 58.2 | 42.8 | MLP 38.29, XGBoost 40.05, XGB-Graph 53.92, NA 51.06 |
 | Questions, full | 8.7 | 18.0 | 23.6 | 19.5 | MLP 15.34, XGBoost 16.24, XGB-Graph 18.19, BWGNN 18.57 |
 | T-Finance, full | 79.0 | 85.6 | 89.9 | 81.9 | MLP 74.21, XGBoost 82.64, XGB-Graph 90.12, BernNet 89.17 |
+| Weibo, full | 92.2 | 94.5 | 98.0 | 96.0 | MLP 84.88, XGBoost 94.49, XGB-Graph 97.06, RF-Graph 96.95 |
 | Reddit, semi (100 labels) | 3.9 | 4.4 | 4.2 | 4.2 | XGBoost 4.1, NA 4.1, best GNN 4.9 (Table 11, default hparams) |
 | Tolokers, semi | 34.9 | 38.4 | 36.0 | 32.1 | XGBoost 31.0, NA 31.2, GHRN 35.9, BWGNN 35.3 |
 | Questions, semi | 4.3 | 9.0 | 6.8 | 8.9 | XGBoost 9.1, NA 10.1, RF 11.3 |
 | T-Finance, semi | 65.3 | 70.9 | 77.9 | 68.2 | XGBoost 70.9, NA 73.9, BGNN 75.8 |
+| Weibo, semi | 85.4 | 84.7 | 85.7 (87.1 with 1-hop only) | 67.4 | XGBoost 62.1, NA 69.3, GCN 86.0, BGNN 81.8 |
 
 Reading: neighbour means lift every model on Tolokers, Questions and T-Finance, boosting most; Reddit has no signal for any model (all near the 3.3% base rate). My boosting is at or above the published XGB-Graph on all four, by about 5 points on Tolokers and Questions, which I have not verified against GADBench's own code (their tuning, their 10 runs vs my 3 splits, and the mask train ratios in the released files, 50/50/40% for Tolokers/Questions/T-Finance, differ from the ratios in their Table 3). Treat the margin as "matches or modestly exceeds", not as a confirmed win. Ridge trails MLP and boosting everywhere, as before.
 
