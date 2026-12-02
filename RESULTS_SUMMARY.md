@@ -30,12 +30,12 @@ No hypervector-specific accuracy or explainability advantage over a plain MLP, t
 
 - Own implementations, not the benchmark authors' code. Splits follow GADBench's released masks where available (all 10 fully supervised and all 10 semi-supervised for Reddit, Tolokers, Questions, T-Finance, Weibo; 3 + 3 for T-Social; 1 for DGraph-Fin); YelpChi / Amazon use my 70/10/20 split over 3 seeds because the protocol had to be inferred.
 - Published GADBench numbers are tuned by a 100-trial random search (Table 4) or use default hyperparameters (Table 11, semi-supervised). Mine pick among 3 boosting configs by validation AUPRC.
-- Elliptic (internal): my temporal split (train steps 1-29, test 35-49; ridge 0.777, boosting 0.795 test AP) is not GADBench's mask, whose Elliptic file was not available to me; the published 76.9-78.9 is therefore a loose reference only.
+- Elliptic (internal): rebuilt GADBench's own split from the public preprocessing notebook (train step <= 25, validation 26-34, test > 34). Boosting with neighbour means 80.0 AUPRC against published XGB-Graph 77.8 and RF-Graph 78.9, one fixed split. Neighbour means help boosting by about 1.5 points and hurt the ridge badly (47.5 to 30.0).
 - All AML results are on synthetic data. Real bank-style data, buyer-demand evidence, cross-bank neighbour federation and a privacy mechanism that keeps accuracy remain open and need outside input.
 - Weibo semi-supervised: boosting with neighbour means (85.7-87.1) is far above published XGBoost / NA (62.1 / 69.3) and level with published GCN (86.0); the gap to NA is large and rests on my own aggregation and 3 boosting configs against default hyperparameters.
 - T-Social (5.8M nodes): boosting with 1+2-hop means 92.7 AUPRC fully supervised, below published XGB-Graph (97.3) and RF-Graph (97.6) by about 5 points; semi-supervised 40.4 (masks 34.8 / 53.0 / 33.4) against published XGBoost 6.1 and BGNN 58.2. I tried only the mean aggregation and 3 boosting configs; the cause of the gap is not established.
 - DGraph-Fin comes from a third-party Hugging Face copy (the official site was down); internal use only.
-- Not run: GADBench's own Elliptic masks.
+- Not run: DGraph-Fin semi-supervised draws.
 
 ## Where to start reading
 

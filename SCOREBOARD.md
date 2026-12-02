@@ -82,12 +82,14 @@ Own implementation (`experiments/phase3/gad_other.py`, `gad_other.out`; data con
 | Weibo, full | 92.2 | 94.5 | 98.0 | 96.0 | MLP 84.88, XGBoost 94.49, XGB-Graph 97.06, RF-Graph 96.95 |
 | T-Social, full (masks 0-2) | 56.0 | n/a | 92.7 | 14.2 | XGBoost 16.60, MLP 9.69, NA 79.21, XGB-Graph 97.34, RF-Graph 97.63 |
 | DGraph-Fin, full (official split, 1 run; internal-use third-party copy) | 4.02 | n/a | 4.40 (+degree) | 2.72 | XGBoost 2.75, MLP 2.69, XGB-Graph 3.79, NA 4.13, BWGNN 3.97 |
+| Elliptic, full (GADBench protocol reconstructed from their notebook; internal data) | 30.0 | n/a | 80.0 (own only 78.5, +1hop 79.4) | 78.5 | XGBoost 76.93, RF 78.42, XGB-Graph 77.78, RF-Graph 78.86, MLP 43.77 |
 | Reddit, semi (100 labels) | 3.9 | 4.4 | 4.2 | 4.2 | XGBoost 4.1, NA 4.1, best GNN 4.9 (Table 11, default hparams) |
 | Tolokers, semi | 34.9 | 38.4 | 36.0 | 32.1 | XGBoost 31.0, NA 31.2, GHRN 35.9, BWGNN 35.3 |
 | Questions, semi | 4.3 | 9.0 | 6.8 | 8.9 | XGBoost 9.1, NA 10.1, RF 11.3 |
 | T-Finance, semi | 65.3 | 70.9 | 77.9 | 68.2 | XGBoost 70.9, NA 73.9, BGNN 75.8 |
 | Weibo, semi | 85.4 | 84.7 | 85.7 (87.1 with 1-hop only) | 67.4 | XGBoost 62.1, NA 69.3, GCN 86.0, BGNN 81.8 |
 | T-Social, semi (masks 10-12; 34.8 / 53.0 / 33.4) | 9.4 | n/a | 40.4 | 5.3 | XGBoost 6.1, NA 6.4, BGNN 58.2 |
+| Elliptic, semi (10 random draws of 100/100 labels; internal data) | 42.3 (own 57.5) | n/a | 78.7 (own only 80.4, sd 3.2) | 80.4 | RF 85.0, XGBoost 79.5, NA 79.2, MLP 45.0 |
 
 Reading: neighbour means lift every model on Tolokers, Questions and T-Finance, boosting most; Reddit has no signal for any model (all near the 3.3% base rate). My boosting is at or above the published XGB-Graph on all four, by about 5 points on Tolokers and Questions, which I have not verified against GADBench's own code (their tuning, their 10 runs vs my 3 splits, and the mask train ratios in the released files, 50/50/40% for Tolokers/Questions/T-Finance, differ from the ratios in their Table 3). Treat the margin as "matches or modestly exceeds", not as a confirmed win. Ridge trails MLP and boosting everywhere, as before.
 
