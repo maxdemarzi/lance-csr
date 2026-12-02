@@ -12,7 +12,7 @@ No hypervector-specific accuracy or explainability advantage over a plain MLP, t
 |---|---|
 | Sign codes + exact re-rank beat PQ/OPQ at equal bytes; Lance IVF_FLAT Hamming is 7.6x faster than brute force at 2M records (overlap 0.988) | earlier phases, `HYPERVECTOR_PLAN.md` |
 | The sum-only ridge (A = F'F, B = F'y) gives exact federation, deletion and streaming. Deleting 1% of rows takes 6 s against 131 s to retrain | scoreboard rows on deletion and federation. The mechanism is already published; differential privacy on it failed. |
-| Boosting on own + neighbour-mean features matches or beats published tree baselines with neighbour aggregation (XGB-Graph) on GADBench | Tolokers 58.2 vs 53.9, Questions 23.6 vs 18.2, T-Finance 89.9 vs 90.1 (AUPRC %, all 10 official masks), YelpChi / Amazon within 0-2 points, Weibo 98.0 vs 97.1 |
+| Boosting on own + neighbour-mean features matches or beats published tree baselines with neighbour aggregation (XGB-Graph) on GADBench | Tolokers 58.2 vs 53.9, Questions 23.6 vs 18.2, T-Finance 89.9 vs 90.1 (AUPRC %, all 10 official masks), YelpChi / Amazon within 0-2 points, Weibo 98.0 vs 97.1, DGraph-Fin 4.40 vs 3.79 (single split, near base rate) |
 | Level (thermometer) + hashed bound-pair encodings lift the sum-only ridge by 2-8 points | T-Finance 79 -> 88, YelpChi 62 -> 73.5. Gain comes from hash bucket count, not from more pairs or triples |
 | My GCN / SGC runs reproduce published Planetoid numbers within about 1 point, so the harness is sound | `planetoid_hd2.out` |
 | ogbn-arxiv: GraphSAGE 0.719 +- 0.001 (3 seeds); the sum-only ridge improves 0.655 -> 0.704 with 3-hop inputs, wider map and Correct-and-Smooth | `arxiv_ridge2.out` |
@@ -28,12 +28,14 @@ No hypervector-specific accuracy or explainability advantage over a plain MLP, t
 
 ## Caveats that apply across the tables
 
-- Own implementations, not the benchmark authors' code. Splits follow GADBench's released masks where available (all 10 fully supervised and all 10 semi-supervised for Reddit, Tolokers, Questions, T-Finance, Weibo); YelpChi / Amazon use my 70/10/20 split over 3 seeds because the protocol had to be inferred.
+- Own implementations, not the benchmark authors' code. Splits follow GADBench's released masks where available (all 10 fully supervised and all 10 semi-supervised for Reddit, Tolokers, Questions, T-Finance, Weibo; 3 + 3 for T-Social; 1 for DGraph-Fin); YelpChi / Amazon use my 70/10/20 split over 3 seeds because the protocol had to be inferred.
 - Published GADBench numbers are tuned by a 100-trial random search (Table 4) or use default hyperparameters (Table 11, semi-supervised). Mine pick among 3 boosting configs by validation AUPRC.
 - Elliptic (internal): my temporal split (train steps 1-29, test 35-49; ridge 0.777, boosting 0.795 test AP) is not GADBench's mask, whose Elliptic file was not available to me; the published 76.9-78.9 is therefore a loose reference only.
 - All AML results are on synthetic data. Real bank-style data, buyer-demand evidence, cross-bank neighbour federation and a privacy mechanism that keeps accuracy remain open and need outside input.
 - Weibo semi-supervised: boosting with neighbour means (85.7-87.1) is far above published XGBoost / NA (62.1 / 69.3) and level with published GCN (86.0); the gap to NA is large and rests on my own aggregation and 3 boosting configs against default hyperparameters.
-- Not run: DGraph-Fin, T-Social (5.5 GB, 5.8M nodes) and GADBench's own Elliptic masks.
+- T-Social (5.8M nodes): boosting with 1+2-hop means 92.7 AUPRC fully supervised, below published XGB-Graph (97.3) and RF-Graph (97.6) by about 5 points; semi-supervised 40.4 (masks 34.8 / 53.0 / 33.4) against published XGBoost 6.1 and BGNN 58.2. I did not try aggregations beyond the mean, which is the likeliest reason for the gap.
+- DGraph-Fin comes from a third-party Hugging Face copy (the official site was down); internal use only.
+- Not run: GADBench's own Elliptic masks.
 
 ## Where to start reading
 
