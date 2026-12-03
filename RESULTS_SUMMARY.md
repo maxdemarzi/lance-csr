@@ -10,7 +10,7 @@ No hypervector-specific accuracy or explainability advantage over a plain MLP, t
 
 | Claim | Evidence |
 |---|---|
-| Sign codes + exact re-rank beat PQ/OPQ at equal bytes; Lance IVF_FLAT Hamming is 7.6x faster than brute force at 2M records (overlap 0.988) | earlier phases, `HYPERVECTOR_PLAN.md` |
+| Sign codes + exact re-rank beat PQ/OPQ at equal bytes in three internal-data families (not on a public 128-d set, where IVF-PQ + re-rank wins at 16 B and HNSW is faster than all); Lance IVF_FLAT Hamming is 7.6x faster than brute force at 2M records (overlap 0.988) | earlier phases, `HYPERVECTOR_PLAN.md` |
 | The sum-only ridge (A = F'F, B = F'y) gives exact federation, deletion and streaming. Deleting 1% of rows takes 6 s against 131 s to retrain | scoreboard rows on deletion and federation. The mechanism is already published; differential privacy on it failed. |
 | Boosting on own + neighbour-mean features matches or beats published tree baselines with neighbour aggregation (XGB-Graph) on GADBench | Tolokers 58.2 vs 53.9, Questions 23.6 vs 18.2, T-Finance 89.9 vs 90.1 (AUPRC %, all 10 official masks), YelpChi / Amazon within 0-2 points, Weibo 98.0 vs 97.1, DGraph-Fin 4.40 vs 3.79 (single split, near base rate) |
 | Level (thermometer) + hashed bound-pair encodings lift the sum-only ridge by 2-8 points | T-Finance 79 -> 88, YelpChi 62 -> 73.5. Gain comes from hash bucket count, not from more pairs or triples |

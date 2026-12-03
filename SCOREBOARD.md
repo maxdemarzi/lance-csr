@@ -167,6 +167,7 @@ Source: `experiments/phase1/tu_official.out`. Standard (non-cleaned) splits were
 | Lance Hamming IVF_FLAT, 2,000,000 records, nprobes 16 | 7.9 ms/query, overlap@10 0.988 (exact scan 1,771 ms; in-memory Hamming 60 ms) | FINAL STATUS 2 addendum |
 | Sign codes vs product quantisation, 64 B, overlap@10 | sign codes **0.918** vs IVF-PQ 0.718 | ann_2bit entry |
 | Sign codes vs product quantisation, 128 B, overlap@10 | sign codes (2 bits/dim) **0.947** vs OPQ + IVF-PQ 0.777 | ann_2bit entry |
+| Sign codes vs HNSW, SQ8-HNSW and IVF-PQ on PUBLIC ogbn-arxiv features (169,343 x 128, 500 queries, 1 thread), overlap@10 / ms per query / index bytes per vector | HNSW float 0.995 / 0.21 ms / 768 B (ef 64); HNSW-SQ8 + exact rerank 0.995 / 0.64 ms / 384 B; **IVF-PQ + rerank 200: 0.926 / 0.57 ms / 16 B**; sign128 + rerank 200: 0.800 / 0.52 ms / 16 B (rerank 1000: 0.952 / 1.41 ms); sign512 + rerank 200: 0.976 / 2.1 ms / 64 B; exact scan 6.96 ms. Sign codes lose to HNSW on speed and to IVF-PQ at 16 B on this family | `ann_public_hnsw.out`, plan 2026-12-03 |
 | Two-stage index, 100,000 complex records | 3.8-4.1 ms vs 167.6 ms exact, same recall | Phase 2 entries |
 
 ## Updates and deletion

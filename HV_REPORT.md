@@ -36,7 +36,18 @@ All accuracy numbers are my own implementations, not the benchmark authors' code
 | Lance IVF_FLAT Hamming vs brute-force scan, 2M records | 7.6x faster, overlap 0.988 |
 | Deleting 1% of training rows from the sum-only ridge | 6 s, against 131 s to retrain |
 
-Sign codes beat PQ in three vector families tested.
+Sign codes beat PQ in three vector families tested (512, 512 and 256 dimensions, internal-data vectors). On a public low-dimensional set the result reverses: ogbn-arxiv features (169,343 x 128 dimensions, 500 queries, one thread), overlap@10 with the exact top-10 / ms per query / index bytes per vector:
+
+| Method | Overlap@10 | ms/query | Index B/vec |
+|---|---|---|---|
+| Exact float scan | 1.000 | 6.96 | 512 |
+| HNSW float (M32, ef 64) | 0.995 | 0.21 | 768 |
+| HNSW over 8-bit vectors + exact re-rank 100 | 0.995 | 0.64 | 384 |
+| IVF-PQ 16 B + exact re-rank 200 | 0.926 | 0.57 | 16 |
+| Sign codes 128 bit (16 B) + re-rank 200 / 1000 | 0.800 / 0.952 | 0.52 / 1.41 | 16 |
+| Sign codes 512 bit (64 B) + re-rank 200 | 0.976 | 2.1 | 64 |
+
+HNSW is faster and as accurate; at 16 bytes IVF-PQ with re-rank beats 128-bit sign codes; sign codes only win on memory against HNSW, and need a flat scan (cost grows linearly with the collection). Re-ranking variants also need the float vectors stored (512 B each), which the index column does not count.
 
 ### 3.2 Prediction (fraud and graph benchmarks)
 
@@ -72,7 +83,7 @@ Other benchmarks:
 
 What a buyer would actually pay for, ranked by how well the evidence supports it:
 
-1. **Cheap, compact similarity search over entity records** (entity resolution, deduplication, case matching). Binary sign codes with exact re-rank give higher recall than PQ at equal memory, and Lance's IVF Hamming index makes it fast at millions of records. Evidence: strong, measured on three vector families and at 2M scale. Gap: no comparison against the strongest alternatives (HNSW with scalar quantisation, vendor vector databases) on a buyer's own data.
+1. **Cheap, compact similarity search over entity records** (entity resolution, deduplication, case matching). Binary sign codes with exact re-rank give higher recall than PQ at equal memory, and Lance's IVF Hamming index makes it fast at millions of records. Evidence: sign codes beat PQ at equal bytes in three internal-data vector families and a Lance Hamming index scales to 2M records, but on a public 128-dimensional set HNSW (float or 8-bit) is faster at the same accuracy and IVF-PQ with re-rank beats 16-byte sign codes (section 3.1). So this claim is weaker than first stated: it holds, if at all, where memory per vector is the binding constraint and vectors are high-dimensional. Still untested: vendor vector databases and a buyer's own data.
 2. **Models that can forget and merge exactly.** Because the sum-only ridge keeps only sums, removing a customer's rows is a subtraction (6 s versus 131 s retraining at 1%), banks can contribute statistics instead of rows, and streaming updates are exact. This matters for data-deletion obligations and for multi-bank collaboration. Evidence: mechanism verified, synthetic federation shows a gain for small banks. Gaps: the mechanism is already published (this is classical ridge on sufficient statistics), differential privacy on it failed, boosting can also be federated by score averaging at a small loss, and no real bank data was tested.
 3. **Per-fact attribution.** A match score is an exact sum of per-fact contributions, which suits audit trails. Evidence: it is exact for the similarity score; no human-judged explanation study was done and nothing showed it beats EBM or tree explanations.
 4. **Lance-native storage.** Vectors and codes sit in Lance tables beside the graph data lance-csr already serves, so one store handles graph traversal, vector search and updates. This is a product-fit argument rather than a measured one.
@@ -85,8 +96,8 @@ Open items that need outside input: real bank-style data (none public), buyer-de
 
 | Pros | Cons |
 |---|---|
-| Sign codes + exact re-rank beat PQ/OPQ at equal bytes (0.918 vs 0.718 at 64 B) | No accuracy advantage over boosting or a plain MLP on any real dataset |
-| Fast approximate search: 7.6x over brute force at 2M records on Lance, overlap 0.988 | Sum-only ridge trails boosting on every fraud table (e.g. YelpChi 61.7 vs 92.2) |
+| Sign codes + exact re-rank beat PQ/OPQ at equal bytes in three internal-data families (0.918 vs 0.718 at 64 B) | No accuracy advantage over boosting or a plain MLP on any real dataset |
+| Fast approximate search: 7.6x over brute force at 2M records on Lance, overlap 0.988 (but HNSW is faster still on a public 128-d set) | Sum-only ridge trails boosting on every fraud table (e.g. YelpChi 61.7 vs 92.2) |
 | Exact federation, deletion and streaming for the ridge; deletion about 20x faster than retraining | The federation/deletion mechanism is already published; differential privacy on it failed |
 | Tiny, simple models; sums are easy to audit and merge | Level + pair encodings need large hash tables (16k buckets) to help, and still trail boosting |
 | Exact per-fact attribution of match scores | Explainability advantage over EBM/trees not demonstrated; no human evaluation |
@@ -97,7 +108,7 @@ Open items that need outside input: real bank-style data (none public), buyer-de
 ## 6. Recommendation
 
 1. Treat hypervectors as an infrastructure feature (compact search, exact deletion/merge), not as a modelling edge, and ship boosting on neighbour-aggregated features where accuracy matters.
-2. The next evidence worth buying: a head-to-head of the sign-code index against HNSW and scalar quantisation on a customer's entity data, and a pilot where two institutions share ridge sufficient statistics plus neighbour aggregates.
+2. The next evidence worth buying: the same head-to-head on a customer's entity data (the public-data version is in section 3.1 and did not favour sign codes), and a pilot where two institutions share ridge sufficient statistics plus neighbour aggregates.
 3. If those do not show a clear operational win, the accuracy results say the hypervector layer should stay an experiment.
 
 ## 7. Caveats
