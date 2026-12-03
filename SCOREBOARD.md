@@ -168,6 +168,7 @@ Source: `experiments/phase1/tu_official.out`. Standard (non-cleaned) splits were
 | Sign codes vs product quantisation, 64 B, overlap@10 | sign codes **0.918** vs IVF-PQ 0.718 | ann_2bit entry |
 | Sign codes vs product quantisation, 128 B, overlap@10 | sign codes (2 bits/dim) **0.947** vs OPQ + IVF-PQ 0.777 | ann_2bit entry |
 | Sign codes vs HNSW, SQ8-HNSW and IVF-PQ on PUBLIC ogbn-arxiv features (169,343 x 128, 500 queries, 1 thread), overlap@10 / ms per query / index bytes per vector | HNSW float 0.995 / 0.21 ms / 768 B (ef 64); HNSW-SQ8 + exact rerank 0.995 / 0.64 ms / 384 B; **IVF-PQ + rerank 200: 0.926 / 0.57 ms / 16 B**; sign128 + rerank 200: 0.800 / 0.52 ms / 16 B (rerank 1000: 0.952 / 1.41 ms); sign512 + rerank 200: 0.976 / 2.1 ms / 64 B; exact scan 6.96 ms. Sign codes lose to HNSW on speed and to IVF-PQ at 16 B on this family | `ann_public_hnsw.out`, plan 2026-12-03 |
+| Sign codes behind an index, same public vectors (overlap@10 / ms per query / index B per vector, exact re-rank 200) | 512-bit + binary IVF512 nprobe 64: 0.948 / 0.30 / 64; 512-bit + binary HNSW ef 64: 0.962 / 0.32 / 192; 128-bit + binary IVF nprobe 64: 0.774 / 0.17 / 16; 128-bit + binary HNSW: 0.802 / 0.26 / 144; float HNSW 0.995 / 0.21-0.28 / 768; multi-index hashing best 0.837 | `ann_public_binary_index.out`, `ann_public_multihash.py`, plan 2026-12-03 |
 | Two-stage index, 100,000 complex records | 3.8-4.1 ms vs 167.6 ms exact, same recall | Phase 2 entries |
 
 ## Updates and deletion
