@@ -63,6 +63,10 @@ impl QuantileScaler {
     /// Fit on `values` (one feature) using `n_quantiles` knots (at least 2) and clip outputs to `+-clip`.
     pub fn fit(values: &[f32], n_quantiles: usize, clip: f32) -> Self {
         assert!(!values.is_empty() && n_quantiles >= 2);
+        assert!(
+            clip.is_finite() && clip > 0.0,
+            "clip must be finite and positive"
+        );
         let mut v: Vec<f32> = values.iter().copied().filter(|x| x.is_finite()).collect();
         assert!(!v.is_empty(), "no finite values");
         v.sort_by(|a, b| a.partial_cmp(b).unwrap());
@@ -107,6 +111,18 @@ impl QuantileScaler {
 mod tests {
     use super::*;
     use crate::{CVec, Fpe};
+
+    #[test]
+    #[should_panic(expected = "clip must be finite and positive")]
+    fn a_non_positive_clip_is_rejected_at_fit_time() {
+        QuantileScaler::fit(&[1.0, 2.0, 3.0], 3, -1.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "clip must be finite and positive")]
+    fn a_nan_clip_is_rejected_at_fit_time() {
+        QuantileScaler::fit(&[1.0, 2.0, 3.0], 3, f32::NAN);
+    }
 
     fn lognormal_like(n: usize) -> Vec<f32> {
         // heavy-tailed positive values from a deterministic pseudo-random stream

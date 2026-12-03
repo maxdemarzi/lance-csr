@@ -54,7 +54,7 @@ impl HvIndex {
         self.bundles.len() - 1
     }
 
-    /// Replace a record's bundle (id unchanged). O(dim).
+    /// Replace a record's bundle (id unchanged). O(dim). Clears a tombstone on `id`.
     pub fn update(&mut self, id: usize, bundle: Bundle) {
         assert_eq!(bundle.dim(), self.dim);
         self.bins[id] = Binary::from_bundle(&bundle);
@@ -68,7 +68,11 @@ impl HvIndex {
     pub fn add_fact(&mut self, id: usize, fact: &Bundle, weight: i32) {
         assert_eq!(fact.dim(), self.dim);
         for (a, f) in self.bundles[id].0.iter_mut().zip(&fact.0) {
-            *a += weight * f;
+            // checked: release builds would otherwise wrap silently and corrupt the record
+            *a = weight
+                .checked_mul(*f)
+                .and_then(|x| a.checked_add(x))
+                .expect("bundle element overflowed i32");
         }
         self.bins[id] = Binary::from_bundle(&self.bundles[id]);
     }

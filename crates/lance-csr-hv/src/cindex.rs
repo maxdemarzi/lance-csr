@@ -54,7 +54,7 @@ pub fn fit_center(records: &[CVec]) -> Vec<f32> {
             col[k] = if i < d { r.re[i] } else { r.im[i - d] };
         }
         let mid = col.len() / 2;
-        col.select_nth_unstable_by(mid, |a, b| a.partial_cmp(b).unwrap());
+        col.select_nth_unstable_by(mid, |a, b| a.total_cmp(b));
         *slot = col[mid];
     }
     c
@@ -283,6 +283,14 @@ impl ComplexIndex {
 mod tests {
     use super::*;
     use crate::Fpe;
+
+    #[test]
+    fn fit_center_tolerates_non_finite_values() {
+        let mut r = CVec::zeros(32);
+        r.re[0] = f32::NAN;
+        let c = fit_center(&[r.clone(), r.clone(), CVec::zeros(32)]);
+        assert_eq!(c.len(), 64);
+    }
 
     fn rec_features(i: usize) -> [f32; 4] {
         // deterministic pseudo-random standardised features

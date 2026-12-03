@@ -98,3 +98,17 @@ def test_complex_index_finds_noisy_copies_and_supports_centering():
     ):
         with pytest.raises(ValueError):
             bad()
+
+
+def test_invalid_numeric_inputs_raise_value_error_not_panic():
+    # a Rust panic would surface as pyo3 PanicException, which is a BaseException and escapes `except Exception`
+    with pytest.raises(ValueError):
+        QuantileScaler([1.0, 2.0, 3.0], clip=-1.0)
+    with pytest.raises(ValueError):
+        QuantileScaler([1.0, 2.0, 3.0], clip=float("nan"))
+    nan_rows = np.full(2 * 64 * 4, np.nan, dtype="<f4").tobytes()
+    with pytest.raises(ValueError):
+        fit_center(nan_rows, 64)
+    big = 2**31 - 1
+    with pytest.raises(ValueError):
+        encode_weighted(1, 64, [("a", "b", big), ("a", "b", big)])

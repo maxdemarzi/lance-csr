@@ -67,7 +67,7 @@ Split: 70% train / 10% validation / 20% test, stratified, 3 seeds (GADBench Tabl
 | Amazon, + 1-hop mean | 89.3 / 97.9 | 92.4 / 98.3 | **94.2 / 99.0** | |
 | Amazon, + per-relation + 2-hop | 87.9 / 97.2 | 92.4 / 98.2 | **94.5 / 99.0** | XGB-Graph 93.33, GraphSAGE 82.45 |
 
-Sources: `experiments/phase3/gad_fraud.out` (this protocol), `gad_fraud_run1_40_20_40.out` (earlier 40/20/40 run, superseded); published numbers from GADBench (NeurIPS 2023, arXiv 2306.12251, Table 4, fully supervised, 100-trial random search). My tree results land within 0-2 points of the published XGBoost and XGB-Graph rows, so the harness is plausible; my MLP is well above their (tuned) MLP on Yelp, which I did not investigate.
+Sources: `experiments/phase3/gad_fraud.out` (this protocol), `gad_fraud_run1_40_20_40.out` (earlier 40/20/40 run, superseded); published numbers from GADBench (NeurIPS 2023, arXiv 2306.12251, Table 4, fully supervised, 100-trial random search). My tree results land within 0-2 points of the published XGBoost and XGB-Graph rows, so the harness is plausible; my MLP is well above their (tuned) MLP on Yelp; that gap is explained below (their MLP takes one full-batch step per epoch, so it is under-trained; see the MLP note under this table's section).
 
 ## GADBench other datasets (official split masks, all 10 fully-supervised and all 10 semi-supervised masks; test AUPRC %)
 

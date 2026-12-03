@@ -17,7 +17,7 @@ root; this file is the short version.
 | `store` (feature `lance`) | `save` / `load` and `save_complex` / `load_complex`: bundle (or re/im) plus binary code columns in a Lance dataset |
 | `examples/graph_demo` (feature `graph`) | Person and knows tables read by the lance-csr Cypher engine next to the hypervector columns in Lance |
 
-Python bindings for `HvIndex` live in `crates/lance-csr-hv-python` (a separate maturin package).
+Python bindings for `HvIndex`, `ComplexIndex`, `QuantileScaler` and the encoders live in `crates/lance-csr-hv-python` (a separate maturin package).
 
 ## Build and test
 

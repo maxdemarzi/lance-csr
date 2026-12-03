@@ -1,7 +1,8 @@
 //! Persist an [`HvIndex`] in a Lance dataset (feature `lance`).
 //!
-//! One row per record: `id` (UInt64), `bundle` (FixedSizeList<Int32, dim>, the exact additive sum) and
-//! `binary` (FixedSizeBinary(dim / 8), the thresholded copy used by the Hamming stage). Both live in the
+//! One row per record: `id` (UInt64), `bundle` (FixedSizeList<Int32, dim>, the exact additive sum),
+//! `binary` (FixedSizeBinary(dim / 8), the thresholded copy used by the Hamming stage) and `deleted`
+//! (Boolean tombstone flag; datasets written before it existed load as all live). Both vector columns live in the
 //! same table, so the hypervector columns sit next to any other columns of the entity (single copy of
 //! the data) and can be read back without recomputation.
 
@@ -51,6 +52,26 @@ fn bytes_to_words(bytes: &[u8]) -> Vec<u64> {
         .collect()
 }
 
+/// Fail unless the dataset at `uri` holds exactly `already_saved` rows, so an append cannot write duplicate or gapped ids.
+async fn check_saved_rows(uri: &str, already_saved: usize) -> Res<()> {
+    let rows = Dataset::open(uri).await?.count_rows(None).await?;
+    if rows != already_saved {
+        return Err(format!(
+            "already_saved is {already_saved} but the dataset holds {rows} rows; appending would write duplicate or missing ids"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// Ids must be exactly `0..n`: a duplicate or a gap means the dataset was appended to with a wrong row count.
+fn check_dense_ids(rows: &[u64]) -> Res<()> {
+    match rows.iter().enumerate().find(|(i, &id)| id != *i as u64) {
+        Some((i, id)) => Err(format!("row ids are not dense: position {i} holds id {id}").into()),
+        None => Ok(()),
+    }
+}
+
 /// Write the index to `uri` (a new dataset; an existing one is overwritten).
 pub async fn save(index: &HvIndex, uri: &str) -> Res<()> {
     write_range(index, uri, 0, WriteMode::Overwrite).await
@@ -66,6 +87,7 @@ pub async fn append_new(index: &HvIndex, uri: &str, already_saved: usize) -> Res
     if already_saved == index.len() {
         return Ok(());
     }
+    check_saved_rows(uri, already_saved).await?;
     write_range(index, uri, already_saved, WriteMode::Append).await
 }
 
@@ -145,6 +167,7 @@ pub async fn load(uri: &str) -> Res<HvIndex> {
         }
     }
     rows.sort_by_key(|r| r.0);
+    check_dense_ids(&rows.iter().map(|r| r.0).collect::<Vec<_>>())?;
     let (mut bundles, mut binaries, mut deleted) = (Vec::new(), Vec::new(), Vec::new());
     for (_, b, bin, d) in rows {
         bundles.push(b);
@@ -216,6 +239,7 @@ pub async fn append_new_complex(index: &ComplexIndex, uri: &str, already_saved: 
     if already_saved == index.len() {
         return Ok(());
     }
+    check_saved_rows(uri, already_saved).await?;
     write_range_complex(index, uri, already_saved, WriteMode::Append).await
 }
 
@@ -360,6 +384,7 @@ pub async fn load_complex(uri: &str) -> Res<ComplexIndex> {
     if rows.is_empty() {
         return Err("dataset has no rows".into());
     }
+    check_dense_ids(&rows.iter().map(|r| r.0).collect::<Vec<_>>())?;
     let (mut recs, mut binaries, mut deleted) = (Vec::new(), Vec::new(), Vec::new());
     for (_, r, bin, d) in rows {
         recs.push(r);
@@ -550,6 +575,38 @@ mod tests {
         let q = mk(46);
         assert_eq!(idx.search(&q, 50, 5), back.search(&q, 50, 5));
         assert_ne!(back.search(&q, 50, 1)[0].id, 45);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn append_with_a_wrong_row_count_is_rejected() {
+        let dim = 128;
+        let mk = |s: i32| {
+            crate::Bundle(
+                (0..dim as i32)
+                    .map(|i| if (i + s) % 3 == 0 { 2 } else { -2 })
+                    .collect(),
+            )
+        };
+        let mut idx = HvIndex::new(dim);
+        for s in 0..40 {
+            idx.add(mk(s));
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let uri = dir.path().join("w.lance");
+        let uri = uri.to_str().unwrap();
+        save(&idx, uri).await.unwrap();
+        for s in 40..50 {
+            idx.add(mk(s));
+        }
+        // 30 rows claimed, 40 on disk: would write ids 30..50 over the existing 30..40
+        assert!(append_new(&idx, uri, 30).await.is_err());
+        // 45 claimed, 40 on disk: would leave a gap at ids 40..45
+        assert!(append_new(&idx, uri, 45).await.is_err());
+        assert_eq!(load(uri).await.unwrap().len(), 40);
+        append_new(&idx, uri, 40).await.unwrap();
+        assert_eq!(load(uri).await.unwrap().len(), 50);
+        assert!(check_dense_ids(&[0, 1, 1, 2]).is_err() && check_dense_ids(&[0, 2]).is_err());
+        assert!(check_dense_ids(&[0, 1, 2]).is_ok());
     }
 
     #[tokio::test(flavor = "multi_thread")]

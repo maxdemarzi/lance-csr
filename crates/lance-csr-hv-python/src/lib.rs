@@ -191,15 +191,18 @@ fn encode_weighted<'py>(
     seed: u64,
     dim: usize,
     facts: Vec<(String, String, i32)>,
-) -> Bound<'py, PyBytes> {
+) -> PyResult<Bound<'py, PyBytes>> {
     let enc = Encoder::new(seed, dim);
     let mut acc = vec![0i32; dim];
     for (role, value, w) in &facts {
         for (a, x) in acc.iter_mut().zip(enc.fact(role, value).0) {
-            *a += w * x;
+            *a = w
+                .checked_mul(x)
+                .and_then(|t| a.checked_add(t))
+                .ok_or_else(|| PyValueError::new_err("weighted sum overflows int32"))?;
         }
     }
-    PyBytes::new(py, &bundle_to_bytes(&Bundle(acc)))
+    Ok(PyBytes::new(py, &bundle_to_bytes(&Bundle(acc))))
 }
 
 fn bytes_to_f32(bytes: &[u8]) -> Vec<f32> {
@@ -324,6 +327,14 @@ fn fit_center<'py>(py: Python<'py>, records: &[u8], dim: usize) -> PyResult<Boun
         .chunks_exact(row)
         .map(|c| bytes_to_cvec(c, dim))
         .collect::<PyResult<_>>()?;
+    if recs
+        .iter()
+        .any(|r| r.re.iter().chain(&r.im).any(|x| !x.is_finite()))
+    {
+        return Err(PyValueError::new_err(
+            "records must be finite (no NaN or inf)",
+        ));
+    }
     let c = hv_fit_center(&recs);
     let bytes: Vec<u8> = c.iter().flat_map(|x| x.to_le_bytes()).collect();
     Ok(PyBytes::new(py, &bytes))
@@ -358,6 +369,9 @@ impl PyQuantileScaler {
             return Err(PyValueError::new_err(
                 "need at least one finite value and n_quantiles >= 2",
             ));
+        }
+        if !clip.is_finite() || clip <= 0.0 {
+            return Err(PyValueError::new_err("clip must be finite and positive"));
         }
         Ok(Self {
             inner: QuantileScaler::fit(&values, n_quantiles, clip),
