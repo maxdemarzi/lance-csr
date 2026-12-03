@@ -167,7 +167,52 @@
 </tr>
 </tbody>
 </table>
-<p>Reading: indexing removes the speed gap. A 512-bit code behind IVF answers in 0.30 ms, about the speed of float HNSW (0.21 to 0.28 ms), with a 64-byte index instead of 768 and about 5 points lower overlap (0.948 vs 0.995). At 128 bits indexing cannot rescue the recall. So the sign-code case is a memory-for-recall trade on high-dimensional codes, not a speed or accuracy win; with plentiful memory HNSW still dominates. Caveats: every re-ranked variant also needs the float vectors (512 B each) in RAM or on disk, which the index column does not count; multi-index hashing was weak (best 0.837, and slower at that setting); one dataset, one run, FAISS binary indexes rather than the Lance index.</p>
+<p>Reading: indexing removes the speed gap for 512-bit codes at about 5 points lower overlap; it does not rescue 128-bit codes.</p>
+<p>Can sign codes tie HNSW's 0.995? On accuracy yes, on speed and memory no (random-projection codes, exact re-rank, same queries):</p>
+<table>
+<thead>
+<tr>
+<th>Sign codes</th>
+<th>Overlap@10</th>
+<th>ms/query</th>
+<th>Index B/vec</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>512-bit flat scan, re-rank 500</td>
+<td>0.995</td>
+<td>about 1.8</td>
+<td>64</td>
+</tr>
+<tr>
+<td>1024-bit flat scan, re-rank 200</td>
+<td>0.997</td>
+<td>about 4.9</td>
+<td>128</td>
+</tr>
+<tr>
+<td>1024-bit binary HNSW (ef 256), re-rank 500</td>
+<td>0.995</td>
+<td>1.28</td>
+<td>256</td>
+</tr>
+<tr>
+<td>2048-bit binary HNSW (ef 128), re-rank 500</td>
+<td>0.996</td>
+<td>1.04</td>
+<td>384</td>
+</tr>
+<tr>
+<td>Float HNSW (reference)</td>
+<td>0.995</td>
+<td>0.27</td>
+<td>768</td>
+</tr>
+</tbody>
+</table>
+<p>The tying setups are about 4 to 5 times slower than float HNSW, and because the re-rank needs the 512 B float vectors, a 1024-bit index plus floats (768 B) uses the same memory as float HNSW. PCA-whitening the vectors before coding made codes much worse (0.851 vs 0.995 at 512 bits); a rotation learned without whitening is untested. The flat-scan timings are noisy (busy machine). One dataset, one run.</p>
+<p>Overall: A 512-bit code behind IVF answers in 0.30 ms, about the speed of float HNSW (0.21 to 0.28 ms), with a 64-byte index instead of 768 and about 5 points lower overlap (0.948 vs 0.995). At 128 bits indexing cannot rescue the recall. So the sign-code case is a memory-for-recall trade on high-dimensional codes, not a speed or accuracy win; with plentiful memory HNSW still dominates. Caveats: every re-ranked variant also needs the float vectors (512 B each) in RAM or on disk, which the index column does not count; multi-index hashing was weak (best 0.837, and slower at that setting); one dataset, one run, FAISS binary indexes rather than the Lance index.</p>
 <h3>3.2 Prediction (fraud and graph benchmarks)</h3>
 <p>GADBench, AUPRC %, mean over all 10 official masks unless noted (T-Social: 3). Boosting uses own + 1- and 2-hop neighbour means. XGB-Graph is the published tree baseline with neighbour aggregation (tuned, Table 4).</p>
 <table>
@@ -242,7 +287,7 @@
 <h2>4. The business case for hypervectors</h2>
 <p>What a buyer would actually pay for, ranked by how well the evidence supports it:</p>
 <ol>
-<li><strong>Cheap, compact similarity search over entity records</strong> (entity resolution, deduplication, case matching). Binary sign codes with exact re-rank give higher recall than PQ at equal memory, and Lance's IVF Hamming index makes it fast at millions of records. Evidence: sign codes beat PQ at equal bytes in three internal-data vector families and a Lance Hamming index scales to 2M records, but on a public 128-dimensional set HNSW (float or 8-bit) is faster at the same accuracy and IVF-PQ with re-rank beats 16-byte sign codes (section 3.1). So this claim is weaker than first stated: it holds where memory per vector is the binding constraint and the code is long enough (512 bits behind an index matches HNSW's latency with a 12x smaller index at about 5 points lower overlap; 128-bit codes do not hold up). Still untested: vendor vector databases and a buyer's own data.</li>
+<li><strong>Cheap, compact similarity search over entity records</strong> (entity resolution, deduplication, case matching). Binary sign codes with exact re-rank give higher recall than PQ at equal memory, and Lance's IVF Hamming index makes it fast at millions of records. Evidence: sign codes beat PQ at equal bytes in three internal-data vector families and a Lance Hamming index scales to 2M records, but on a public 128-dimensional set HNSW (float or 8-bit) is faster at the same accuracy and IVF-PQ with re-rank beats 16-byte sign codes (section 3.1). So this claim is weaker than first stated: it holds where memory per vector is the binding constraint and the code is long enough (512 bits behind an index matches HNSW's latency with a 12x smaller index at about 5 points lower overlap; reaching HNSW's 0.995 takes 1024+ bits and about 4-5x HNSW's latency, with no net memory saving once the float vectors for re-rank are counted; 128-bit codes do not hold up). Still untested: vendor vector databases and a buyer's own data.</li>
 <li><strong>Models that can forget and merge exactly.</strong> Because the sum-only ridge keeps only sums, removing a customer's rows is a subtraction (6 s versus 131 s retraining at 1%), banks can contribute statistics instead of rows, and streaming updates are exact. This matters for data-deletion obligations and for multi-bank collaboration. Evidence: mechanism verified, synthetic federation shows a gain for small banks. Gaps: the mechanism is already published (this is classical ridge on sufficient statistics), differential privacy on it failed, boosting can also be federated by score averaging at a small loss, and no real bank data was tested.</li>
 <li><strong>Per-fact attribution.</strong> A match score is an exact sum of per-fact contributions, which suits audit trails. Evidence: it is exact for the similarity score; no human-judged explanation study was done and nothing showed it beats EBM or tree explanations.</li>
 <li><strong>Lance-native storage.</strong> Vectors and codes sit in Lance tables beside the graph data lance-csr already serves, so one store handles graph traversal, vector search and updates. This is a product-fit argument rather than a measured one.</li>
