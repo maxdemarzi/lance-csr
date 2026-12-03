@@ -64,6 +64,15 @@ async fn check_saved_rows(uri: &str, already_saved: usize) -> Res<()> {
     Ok(())
 }
 
+fn named<'a>(b: &'a RecordBatch, name: &str) -> Res<&'a arrow_array::ArrayRef> {
+    b.column_by_name(name)
+        .ok_or_else(|| format!("dataset has no `{name}` column").into())
+}
+
+fn bad_type(name: &str, want: &str) -> Box<dyn Error + Send + Sync> {
+    format!("column `{name}` is not {want}").into()
+}
+
 /// Ids must be exactly `0..n`: a duplicate or a gap means the dataset was appended to with a wrong row count.
 fn check_dense_ids(rows: &[u64]) -> Res<()> {
     match rows.iter().enumerate().find(|(i, &id)| id != *i as u64) {
@@ -146,15 +155,35 @@ pub async fn load(uri: &str) -> Res<HvIndex> {
     let mut rows: Vec<(u64, Bundle, Binary, bool)> = Vec::new();
     let mut dim = 0usize;
     for b in &batches {
-        let ids = b.column(0).as_primitive::<arrow_array::types::UInt64Type>();
-        let lists = b.column(1).as_fixed_size_list();
-        let bins = b.column(2).as_fixed_size_binary();
+        let ids = named(b, "id")?
+            .as_primitive_opt::<arrow_array::types::UInt64Type>()
+            .ok_or_else(|| bad_type("id", "UInt64"))?;
+        let lists = named(b, "bundle")?
+            .as_fixed_size_list_opt()
+            .ok_or_else(|| bad_type("bundle", "a FixedSizeList"))?;
+        let bins = named(b, "binary")?
+            .as_fixed_size_binary_opt()
+            .ok_or_else(|| bad_type("binary", "FixedSizeBinary"))?;
         // datasets written before tombstones were persisted have no `deleted` column
-        let dels = b.column_by_name("deleted").map(|c| c.as_boolean().clone());
+        let dels = match b.column_by_name("deleted") {
+            Some(c) => Some(
+                c.as_boolean_opt()
+                    .ok_or_else(|| bad_type("deleted", "Boolean"))?
+                    .clone(),
+            ),
+            None => None,
+        };
         dim = lists.value_length() as usize;
+        if bins.value_length() as usize * 8 != dim {
+            return Err("`binary` byte length does not match the `bundle` dimension".into());
+        }
         for i in 0..b.num_rows() {
             let vals = lists.value(i);
-            let v = vals.as_primitive::<Int32Type>().values().to_vec();
+            let v = vals
+                .as_primitive_opt::<Int32Type>()
+                .ok_or_else(|| bad_type("bundle", "a list of Int32"))?
+                .values()
+                .to_vec();
             rows.push((
                 ids.value(i),
                 Bundle(v),
@@ -359,18 +388,43 @@ pub async fn load_complex(uri: &str) -> Res<ComplexIndex> {
     let mut rows: Vec<(u64, CVec, Binary, bool)> = Vec::new();
     let mut dim = 0usize;
     for b in &batches {
-        let ids = b.column(0).as_primitive::<arrow_array::types::UInt64Type>();
-        let re = b.column(1).as_fixed_size_list();
-        let im = b.column(2).as_fixed_size_list();
-        let bins = b.column(3).as_fixed_size_binary();
-        let dels = b.column_by_name("deleted").map(|c| c.as_boolean().clone());
+        let ids = named(b, "id")?
+            .as_primitive_opt::<arrow_array::types::UInt64Type>()
+            .ok_or_else(|| bad_type("id", "UInt64"))?;
+        let re = named(b, "re")?
+            .as_fixed_size_list_opt()
+            .ok_or_else(|| bad_type("re", "a FixedSizeList"))?;
+        let im = named(b, "im")?
+            .as_fixed_size_list_opt()
+            .ok_or_else(|| bad_type("im", "a FixedSizeList"))?;
+        let bins = named(b, "binary")?
+            .as_fixed_size_binary_opt()
+            .ok_or_else(|| bad_type("binary", "FixedSizeBinary"))?;
+        let dels = match b.column_by_name("deleted") {
+            Some(c) => Some(
+                c.as_boolean_opt()
+                    .ok_or_else(|| bad_type("deleted", "Boolean"))?
+                    .clone(),
+            ),
+            None => None,
+        };
         dim = re.value_length() as usize;
+        if im.value_length() as usize != dim || bins.value_length() as usize * 8 != 2 * dim {
+            return Err("`re`, `im` and `binary` lengths are inconsistent".into());
+        }
+        let floats = |l: &arrow_array::FixedSizeListArray, i: usize, name: &str| -> Res<Vec<f32>> {
+            Ok(l.value(i)
+                .as_primitive_opt::<Float32Type>()
+                .ok_or_else(|| bad_type(name, "a list of Float32"))?
+                .values()
+                .to_vec())
+        };
         for i in 0..b.num_rows() {
             rows.push((
                 ids.value(i),
                 CVec {
-                    re: re.value(i).as_primitive::<Float32Type>().values().to_vec(),
-                    im: im.value(i).as_primitive::<Float32Type>().values().to_vec(),
+                    re: floats(re, i, "re")?,
+                    im: floats(im, i, "im")?,
                 },
                 Binary {
                     words: bytes_to_words(bins.value(i)),
@@ -575,6 +629,22 @@ mod tests {
         let q = mk(46);
         assert_eq!(idx.search(&q, 50, 5), back.search(&q, 50, 5));
         assert_ne!(back.search(&q, 50, 1)[0].id, 45);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn loading_a_foreign_dataset_returns_an_error_instead_of_panicking() {
+        let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::Int32, false)]));
+        let batch =
+            RecordBatch::try_new(schema.clone(), vec![Arc::new(Int32Array::from(vec![1, 2]))])
+                .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let uri = dir.path().join("f.lance");
+        let uri = uri.to_str().unwrap();
+        Dataset::write(RecordBatchIterator::new(vec![Ok(batch)], schema), uri, None)
+            .await
+            .unwrap();
+        assert!(load(uri).await.is_err());
+        assert!(load_complex(uri).await.is_err());
     }
 
     #[tokio::test(flavor = "multi_thread")]

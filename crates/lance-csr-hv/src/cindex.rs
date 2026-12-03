@@ -4,7 +4,7 @@
 //! first stage is a Hamming scan over the sign bits of `[re..., im...]` (SimHash of the real embedding),
 //! which approximates the angle between records. Use this for records built with [`crate::Fpe`].
 
-use crate::{Binary, CVec};
+use crate::{Binary, CVec, IndexError};
 
 /// Index over complex records.
 #[derive(Clone, Debug)]
@@ -102,21 +102,60 @@ impl ComplexIndex {
         self.recs.len() - 1
     }
 
+    fn check_id(&self, id: usize) -> Result<(), IndexError> {
+        if id < self.recs.len() {
+            Ok(())
+        } else {
+            Err(IndexError::IdOutOfRange {
+                id,
+                len: self.recs.len(),
+            })
+        }
+    }
+
     /// Replace record `id` (its sign code is recomputed with the index's centre). Clears a tombstone.
+    /// Panics on a bad id or dimension; see [`ComplexIndex::try_update`].
     pub fn update(&mut self, id: usize, rec: CVec) {
-        assert_eq!(rec.dim(), self.dim);
+        self.try_update(id, rec).unwrap_or_else(|e| panic!("{e}"));
+    }
+
+    /// Fallible [`ComplexIndex::update`].
+    pub fn try_update(&mut self, id: usize, rec: CVec) -> Result<(), IndexError> {
+        self.check_id(id)?;
+        if rec.dim() != self.dim {
+            return Err(IndexError::DimMismatch {
+                expected: self.dim,
+                got: rec.dim(),
+            });
+        }
         self.bins[id] = sign_code(&rec, self.center.as_deref());
         self.recs[id] = rec;
         self.deleted[id] = false;
+        Ok(())
     }
 
     /// Tombstone record `id`: it is skipped by `search`; ids stay stable until `compact`.
+    /// Panics on a bad id; see [`ComplexIndex::try_remove`].
     pub fn remove(&mut self, id: usize) {
-        self.deleted[id] = true;
+        self.try_remove(id).unwrap_or_else(|e| panic!("{e}"));
     }
 
+    /// Fallible [`ComplexIndex::remove`].
+    pub fn try_remove(&mut self, id: usize) -> Result<(), IndexError> {
+        self.check_id(id)?;
+        self.deleted[id] = true;
+        Ok(())
+    }
+
+    /// Panics on a bad id; see [`ComplexIndex::try_is_deleted`].
     pub fn is_deleted(&self, id: usize) -> bool {
-        self.deleted[id]
+        self.try_is_deleted(id).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// Fallible [`ComplexIndex::is_deleted`].
+    pub fn try_is_deleted(&self, id: usize) -> Result<bool, IndexError> {
+        self.check_id(id)?;
+        Ok(self.deleted[id])
     }
 
     pub fn has_deleted(&self) -> bool {

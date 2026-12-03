@@ -4,7 +4,8 @@
 //! so no numpy build dependency is needed and many records can be added per call.
 
 use lance_csr_hv::{
-    fit_center as hv_fit_center, Bundle, CVec, ComplexIndex, Encoder, Fpe, HvIndex, QuantileScaler,
+    fit_center as hv_fit_center, Bundle, CVec, ComplexIndex, Encoder, Fpe, HvIndex, IndexError,
+    QuantileScaler,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -25,6 +26,10 @@ fn bytes_to_bundle(bytes: &[u8], dim: usize) -> PyResult<Bundle> {
             .map(|c| i32::from_le_bytes(c.try_into().unwrap()))
             .collect(),
     ))
+}
+
+fn index_err(e: IndexError) -> PyErr {
+    PyValueError::new_err(e.to_string())
 }
 
 fn bundle_to_bytes(b: &Bundle) -> Vec<u8> {
@@ -84,38 +89,23 @@ impl PyHvIndex {
 
     /// Replace record `id` (id unchanged).
     fn update(&mut self, id: usize, bundle: &[u8]) -> PyResult<()> {
-        if id >= self.inner.len() {
-            return Err(PyValueError::new_err("id out of range"));
-        }
         let b = bytes_to_bundle(bundle, self.inner.dim())?;
-        self.inner.update(id, b);
-        Ok(())
+        self.inner.try_update(id, b).map_err(index_err)
     }
 
     /// `bundle[id] += weight * fact` (negative weight retracts a fact; exact for integer bundles).
     fn add_fact(&mut self, id: usize, fact: &[u8], weight: i32) -> PyResult<()> {
-        if id >= self.inner.len() {
-            return Err(PyValueError::new_err("id out of range"));
-        }
         let f = bytes_to_bundle(fact, self.inner.dim())?;
-        self.inner.add_fact(id, &f, weight);
-        Ok(())
+        self.inner.try_add_fact(id, &f, weight).map_err(index_err)
     }
 
     /// Tombstone record `id`: it disappears from `search` but keeps its id until `compact`.
     fn remove(&mut self, id: usize) -> PyResult<()> {
-        if id >= self.inner.len() {
-            return Err(PyValueError::new_err("id out of range"));
-        }
-        self.inner.remove(id);
-        Ok(())
+        self.inner.try_remove(id).map_err(index_err)
     }
 
     fn is_deleted(&self, id: usize) -> PyResult<bool> {
-        if id >= self.inner.len() {
-            return Err(PyValueError::new_err("id out of range"));
-        }
-        Ok(self.inner.is_deleted(id))
+        self.inner.try_is_deleted(id).map_err(index_err)
     }
 
     fn live_len(&self) -> usize {
@@ -152,9 +142,6 @@ impl PyHvIndex {
     /// Per-fact contribution to the dot product with record `id`, largest first.
     /// `facts` is a list of (label, int32 bytes).
     fn attribute(&self, id: usize, facts: Vec<(String, Vec<u8>)>) -> PyResult<Vec<(String, i64)>> {
-        if id >= self.inner.len() {
-            return Err(PyValueError::new_err("id out of range"));
-        }
         let dim = self.inner.dim();
         let parsed: Vec<(String, Bundle)> = facts
             .into_iter()
@@ -162,7 +149,8 @@ impl PyHvIndex {
             .collect::<PyResult<_>>()?;
         Ok(self
             .inner
-            .attribute(id, &parsed)
+            .try_attribute(id, &parsed)
+            .map_err(index_err)?
             .into_iter()
             .map(|(l, c)| (l.to_string(), c))
             .collect())

@@ -74,6 +74,10 @@ impl RidgeStats {
             self.dim,
             "feature length must equal the model dimension"
         );
+        assert!(
+            y.is_finite() && weight.is_finite() && phi.iter().all(|x| x.is_finite()),
+            "features, target and weight must be finite (a NaN would poison the statistics for good)"
+        );
         let w = f64::from(weight) * sign;
         for i in 0..self.dim {
             let pi = f64::from(phi[i]) * w;
@@ -122,6 +126,10 @@ impl RidgeStats {
 
     /// Multiply all statistics by `gamma` (0 < gamma <= 1): exponential forgetting of older data.
     pub fn decay(&mut self, gamma: f64) {
+        assert!(
+            gamma > 0.0 && gamma <= 1.0,
+            "gamma must be in (0, 1], got {gamma}"
+        );
         self.a.iter_mut().for_each(|x| *x *= gamma);
         self.b.iter_mut().for_each(|x| *x *= gamma);
         self.count *= gamma;
@@ -186,6 +194,18 @@ pub fn predict(weights: &[f64], phi: &[f32]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[should_panic(expected = "must be finite")]
+    fn a_nan_feature_is_rejected_before_it_poisons_the_statistics() {
+        RidgeStats::new(2).add(&[1.0, f32::NAN], 1.0, 1.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "gamma must be in (0, 1]")]
+    fn decay_rejects_a_gamma_outside_the_documented_range() {
+        RidgeStats::new(2).decay(1.5);
+    }
 
     fn lcg(state: &mut u64) -> f32 {
         *state = state

@@ -1,0 +1,70 @@
+name: Hypervector Tests
+on:
+  push:
+    branches:
+      - main
+      - hv/sota
+    paths:
+      - crates/lance-csr-hv/**
+      - crates/lance-csr-hv-python/**
+      - .github/workflows/hv-test.yml
+  pull_request:
+    paths:
+      - crates/lance-csr-hv/**
+      - crates/lance-csr-hv-python/**
+      - .github/workflows/hv-test.yml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: "lance-csr-hv"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install dependencies
+        run: |
+          sudo apt update
+          sudo apt install -y protobuf-compiler
+      - name: Clippy
+        run: cargo clippy -p lance-csr-hv --all-targets --features lance -- -D warnings
+      - name: Tests (including the Lance persistence tests)
+        run: cargo test -p lance-csr-hv --features lance
+
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup Rust
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          cache: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - name: Install locked dependencies
+        working-directory: crates/lance-csr-hv-python
+        run: uv sync --locked --no-install-project --python 3.12
+      - name: Build Python extension
+        working-directory: crates/lance-csr-hv-python
+        run: uv run --no-sync maturin develop
+      - name: Run tests
+        working-directory: crates/lance-csr-hv-python
+        run: uv run --no-sync pytest tests -v

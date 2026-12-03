@@ -16,7 +16,7 @@ pub mod scaler;
 pub mod store;
 pub use cindex::{fit_center, CHit, ComplexIndex};
 pub use fpe::{CVec, Fpe};
-pub use index::{Hit, HvIndex};
+pub use index::{Hit, HvIndex, IndexError};
 pub use ridge::{predict as ridge_predict, RidgeError, RidgeStats};
 pub use scaler::QuantileScaler;
 

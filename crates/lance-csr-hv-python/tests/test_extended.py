@@ -112,3 +112,15 @@ def test_invalid_numeric_inputs_raise_value_error_not_panic():
     big = 2**31 - 1
     with pytest.raises(ValueError):
         encode_weighted(1, 64, [("a", "b", big), ("a", "b", big)])
+
+
+def test_index_misuse_raises_value_error_not_panic():
+    idx = HvIndex(64)
+    row = np.ones(64, dtype="<i4").tobytes()
+    idx.add(row)
+    with pytest.raises(ValueError):
+        idx.remove(5)
+    with pytest.raises(ValueError):
+        idx.add_fact(0, np.full(64, 2**31 - 1, dtype="<i4").tobytes(), 2)
+    # the failed add_fact left the stored record untouched
+    assert idx.get(0) == row
