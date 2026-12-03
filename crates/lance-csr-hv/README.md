@@ -63,7 +63,9 @@ runs out of disk or hits the PDB limit, build with `CARGO_PROFILE_TEST_DEBUG=0 C
   entity linker feeding exact traversal (2-hop answer F1 0.66 to 0.75 at a 20% character error rate vs 0.11 for exact lookup). Predicting the
   relation path from question text is easy on templated questions but the hypervector classifier trails TF-IDF by 3 to 10 points on
   paraphrases.
-- The first stage here is a brute-force Hamming pass; LanceDB's native IVF_FLAT Hamming index reproduced its candidate quality from 5
-  probed partitions in a test on 2 million codes but is not wired in. Memory holds full bundles for re-ranking and attribution.
+- `search` is a brute-force Hamming pass. For complex records the Lance IVF_FLAT Hamming index is wired in through
+  `store::build_hamming_index` and `store::hamming_candidates` (feed the ids to `ComplexIndex::rerank`); it reproduced its candidate
+  quality from 5 probed partitions on 2 million codes and was 7.6x faster than the brute-force scan. `HvIndex` (integer bundles) has no
+  Lance-index path. Memory holds full bundles for re-ranking and attribution.
 - The binary copy loses the additive decomposition; explanations always come from the stored bundle.
 - Several datasets used in the experiments have unverified licenses and are for internal use only (see `DATASETS.md`).

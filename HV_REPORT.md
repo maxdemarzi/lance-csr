@@ -21,7 +21,7 @@ Everything is additive. The upstream crates (`lance-csr`, `lance-csr-benches`, `
 | Experiments | `experiments/phase1..3` | Benchmarks against baselines on public and internal datasets (ogbn-arxiv, Planetoid, ogbg-molhiv, GADBench, entity resolution, synthetic AML, federation, deletion) |
 | Documentation | `HYPERVECTOR_PLAN.md`, `SCOREBOARD.md`, `RESULTS_SUMMARY.md`, `DATASETS.md`, crate README | Append-only log, latest-score table, summary, dataset licence notes |
 
-Quality gates run on the Rust crate: format, clippy with warnings denied, 55 tests with the `lance` feature. A review found and fixed a Hamming dimension check and a permute guard; some asserts in the public API are still panics rather than `Result` errors.
+Quality gates run on the Rust crate: format, clippy with warnings denied, 64 tests with the `lance` feature and 11 Python tests, with a CI workflow for both. Two adversarial reviews found and fixed, among others, an unchecked append that could write duplicate ids, Python-visible panics from bad numeric input, silent integer overflow, and an empty-index save that could not be loaded back. Id-taking index methods now have `try_*` variants that return errors; the plain methods still panic on misuse.
 
 ## 3. Test results
 
@@ -91,7 +91,7 @@ Open items that need outside input: real bank-style data (none public), buyer-de
 | Tiny, simple models; sums are easy to audit and merge | Level + pair encodings need large hash tables (16k buckets) to help, and still trail boosting |
 | Exact per-fact attribution of match scores | Explainability advantage over EBM/trees not demonstrated; no human evaluation |
 | Native fit with Lance tables and the lance-csr graph stack | Published hypervector graph results (HDGL) did not hold under equal label budgets |
-| Additive code: upstream crates untouched, easy to rebase or drop | Own implementations only; not the benchmark authors' code; several splits inferred; asserts in the public API still panic |
+| Additive code: upstream crates untouched, easy to rebase or drop | Own implementations only; not the benchmark authors' code; several splits inferred; the plain index methods still panic on a bad id (`try_*` variants return errors) |
 | Graph context (neighbour averaging) helps every model, so the graph engine is the real asset | Real-data evidence is thin: AML results are synthetic; no buyer interviews; internal datasets cannot be published |
 
 ## 6. Recommendation

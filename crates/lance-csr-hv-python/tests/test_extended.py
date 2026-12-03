@@ -124,3 +124,19 @@ def test_index_misuse_raises_value_error_not_panic():
         idx.add_fact(0, np.full(64, 2**31 - 1, dtype="<i4").tobytes(), 2)
     # the failed add_fact left the stored record untouched
     assert idx.get(0) == row
+
+
+def test_complex_index_remove_update_compact():
+    idx = ComplexIndex(64)
+    rows = [np.cos(np.arange(128) * (i + 1)).astype("<f4").tobytes() for i in range(5)]
+    for r in rows:
+        idx.add(r)
+    idx.remove(2)
+    assert idx.is_deleted(2) and idx.live_len() == 4
+    assert 2 not in [i for i, _ in idx.search(rows[2], 5, 5)]
+    idx.update(2, rows[0])
+    assert not idx.is_deleted(2)
+    idx.remove(0)
+    assert len(idx.compact()) == 4
+    with pytest.raises(ValueError):
+        idx.remove(99)

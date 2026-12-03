@@ -83,6 +83,9 @@ fn check_dense_ids(rows: &[u64]) -> Res<()> {
 
 /// Write the index to `uri` (a new dataset; an existing one is overwritten).
 pub async fn save(index: &HvIndex, uri: &str) -> Res<()> {
+    if index.is_empty() {
+        return Err("cannot save an empty index (the dataset could not be loaded back)".into());
+    }
     write_range(index, uri, 0, WriteMode::Overwrite).await
 }
 
@@ -256,6 +259,9 @@ fn f32_list(values: Vec<f32>, dim: usize) -> Result<FixedSizeListArray, arrow_sc
 /// Write a [`ComplexIndex`] to `uri` (a new dataset; an existing one is overwritten): `id`, `re` and `im`
 /// (FixedSizeList<Float32, dim>) and the sign code `binary` (FixedSizeBinary(2 * dim / 8)).
 pub async fn save_complex(index: &ComplexIndex, uri: &str) -> Res<()> {
+    if index.is_empty() {
+        return Err("cannot save an empty index (the dataset could not be loaded back)".into());
+    }
     write_range_complex(index, uri, 0, WriteMode::Overwrite).await
 }
 
@@ -645,6 +651,19 @@ mod tests {
             .unwrap();
         assert!(load(uri).await.is_err());
         assert!(load_complex(uri).await.is_err());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn saving_an_empty_index_is_refused_and_leaves_an_existing_dataset_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let uri = dir.path().join("e.lance");
+        let uri = uri.to_str().unwrap();
+        let mut idx = HvIndex::new(128);
+        idx.add(crate::Bundle(vec![1; 128]));
+        save(&idx, uri).await.unwrap();
+        assert!(save(&HvIndex::new(128), uri).await.is_err());
+        assert!(save_complex(&ComplexIndex::new(64), uri).await.is_err());
+        assert_eq!(load(uri).await.unwrap().len(), 1);
     }
 
     #[tokio::test(flavor = "multi_thread")]

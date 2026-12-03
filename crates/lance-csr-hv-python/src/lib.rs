@@ -290,6 +290,32 @@ impl PyComplexIndex {
         Ok(first)
     }
 
+    /// Replace record `id` (2 * dim float32; clears a tombstone).
+    fn update(&mut self, id: usize, record: &[u8]) -> PyResult<()> {
+        let v = bytes_to_cvec(record, self.inner.dim())?;
+        self.inner.try_update(id, v).map_err(index_err)
+    }
+
+    /// Tombstone record `id`: it disappears from `search` but keeps its id until `compact`.
+    fn remove(&mut self, id: usize) -> PyResult<()> {
+        self.inner.try_remove(id).map_err(index_err)
+    }
+
+    fn is_deleted(&self, id: usize) -> PyResult<bool> {
+        self.inner.try_is_deleted(id).map_err(index_err)
+    }
+
+    fn live_len(&self) -> usize {
+        self.inner.live_len()
+    }
+
+    /// A new index without the removed records (ids renumbered densely; the centre is kept).
+    fn compact(&self) -> PyComplexIndex {
+        PyComplexIndex {
+            inner: self.inner.compact(),
+        }
+    }
+
     /// Hamming scan for `candidates`, exact complex-cosine re-rank, best `k` as (id, score).
     fn search(&self, query: &[u8], candidates: usize, k: usize) -> PyResult<Vec<(usize, f64)>> {
         let q = bytes_to_cvec(query, self.inner.dim())?;
