@@ -185,3 +185,5 @@ Source: `experiments/phase1/tu_official.out`. Standard (non-cleaned) splits were
 
 Note (YelpChi level+pair follow-up, 2026-12-01): 32k pairs 71.6, pairs+triples 70.7, neighbour std 68.7 vs 70.3 for 16k pairs at 8,192 buckets; the earlier 73.5 used 16,384 buckets, so bucket count matters more than pair or triple count. See HYPERVECTOR_PLAN.md.
 Update: the YelpChi gain is from bucket count, not pair count: 16k pairs at 16,384 buckets 73.5; 32k pairs at 16,384 buckets 73.0.
+
+| Sign codes tying float HNSW (ogbn-arxiv, public, 2026-12-03) | Ties accuracy, not speed/memory: rand 1024-bit binary HNSW + re-rank 500 = 0.995 at 1.28 ms vs float HNSW 0.995 at 0.27 ms; with the 512 B floats the index+floats memory equals HNSW's 768 B. PCA-whitened codes were worse (0.85). | `ann_public_tie.py` |
