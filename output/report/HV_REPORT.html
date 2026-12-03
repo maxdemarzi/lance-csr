@@ -1,0 +1,215 @@
+<!doctype html><meta charset=utf-8><title>Hypervectors on lance-csr</title><style>body{font-family:Segoe UI,Arial,sans-serif;max-width:860px;margin:24px auto;font-size:11pt;line-height:1.45}table{border-collapse:collapse;width:100%;margin:10px 0;font-size:9.5pt}th,td{border:1px solid #bbb;padding:4px 6px;vertical-align:top}th{background:#eee}code{background:#f3f3f3;padding:0 3px}h1{font-size:20pt}h2{font-size:14pt;margin-top:22px}</style><h1>Hypervectors on lance-csr: changes, test results, business case, pros and cons</h1>
+<p>Private fork <code>maxdemarzi/lance-csr</code>, branch <code>hv/sota</code>, as of 2026-12-02. Numbers that come from internal-use datasets (Elliptic, Elliptic++, WDC, the cleaned TU mirror, the Kaggle AMLworld page, the Hugging Face copy of DGraph-Fin) are left out or described without values; they must not leave this fork. Full evidence: <code>SCOREBOARD.md</code> (latest numbers), <code>HYPERVECTOR_PLAN.md</code> (append-only log), <code>RESULTS_SUMMARY.md</code> (one-page guide).</p>
+<h2>1. Bottom line</h2>
+<ul>
+<li>No accuracy or explainability advantage for hypervectors was found on any real dataset. Against tuned gradient boosting, a plain MLP and an interpretable boosting model (EBM), the hypervector and sum-only ridge models tie or trail on the same features.</li>
+<li>The genuine strengths are operational: compact binary codes that search better than product quantisation at equal bytes, a fast Lance Hamming index, and a model (the sum-only ridge) that supports exact federation, deletion and streaming.</li>
+<li>The biggest accuracy lever in every graph experiment was not the model family but <strong>neighbour averaging</strong> (mean of neighbour features over 1-2 hops), which helps boosting just as much.</li>
+<li>The business case therefore rests on operations (privacy-friendly updates, cheap similarity search), not on better predictions. That case is plausible but unproven with buyers.</li>
+</ul>
+<h2>2. What changed in the original repo</h2>
+<p>Everything is additive. The upstream crates (<code>lance-csr</code>, <code>lance-csr-benches</code>, <code>lance-csr-python</code>) are untouched; the only edit to existing files is a workspace member line in <code>Cargo.toml</code> (plus lockfile entries). 153 commits on top of upstream commit 47a94c7: about 5,500 lines of Rust and Python bindings, 14,200 lines of experiment code, plus documentation.</p>
+<table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Where</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Rust crate <code>lance-csr-hv</code></td>
+<td><code>crates/lance-csr-hv/src</code></td>
+<td>Hypervector layer for entities stored in Lance tables: bipolar/binary encoders with bind, bundle, permute (<code>lib.rs</code>); two-stage index with Hamming candidate scan, exact cosine re-rank, per-fact attribution and incremental update/remove (<code>index.rs</code>); the same for complex vectors (<code>cindex.rs</code>); fractional power encoding for numeric features (<code>fpe.rs</code>); quantile scaler (<code>scaler.rs</code>); Lance save/load (<code>store.rs</code>, feature <code>lance</code>); <code>ridge.rs</code>, the sum-only ridge that keeps only A = F'F and B = F'y</td>
+</tr>
+<tr>
+<td>Python package</td>
+<td><code>crates/lance-csr-hv-python</code></td>
+<td>maturin bindings for the index, with pytest tests (9 pass)</td>
+</tr>
+<tr>
+<td>Examples</td>
+<td><code>crates/lance-csr-hv/examples</code></td>
+<td>scale, search, update, entity-resolution and graph demos, plus a Lance IVF_FLAT Hamming scale test (2M records)</td>
+</tr>
+<tr>
+<td>Experiments</td>
+<td><code>experiments/phase1..3</code></td>
+<td>Benchmarks against baselines on public and internal datasets (ogbn-arxiv, Planetoid, ogbg-molhiv, GADBench, entity resolution, synthetic AML, federation, deletion)</td>
+</tr>
+<tr>
+<td>Documentation</td>
+<td><code>HYPERVECTOR_PLAN.md</code>, <code>SCOREBOARD.md</code>, <code>RESULTS_SUMMARY.md</code>, <code>DATASETS.md</code>, crate README</td>
+<td>Append-only log, latest-score table, summary, dataset licence notes</td>
+</tr>
+</tbody>
+</table>
+<p>Quality gates run on the Rust crate: format, clippy with warnings denied, 64 tests with the <code>lance</code> feature and 11 Python tests, with a CI workflow for both. Two adversarial reviews found and fixed, among others, an unchecked append that could write duplicate ids, Python-visible panics from bad numeric input, silent integer overflow, and an empty-index save that could not be loaded back. Id-taking index methods now have <code>try_*</code> variants that return errors; the plain methods still panic on misuse.</p>
+<h2>3. Test results</h2>
+<p>All accuracy numbers are my own implementations, not the benchmark authors' code, and use fixed splits as stated. Higher is better.</p>
+<h3>3.1 Search and storage (the clearest wins)</h3>
+<table>
+<thead>
+<tr>
+<th>Test</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sign codes with exact re-rank vs product quantisation, overlap@10, 64 bytes</td>
+<td>0.918 vs IVF-PQ 0.718</td>
+</tr>
+<tr>
+<td>Same, 128 bytes (2 bits per dimension)</td>
+<td>0.947 vs OPQ + IVF-PQ 0.777</td>
+</tr>
+<tr>
+<td>Lance IVF_FLAT Hamming vs brute-force scan, 2M records</td>
+<td>7.6x faster, overlap 0.988</td>
+</tr>
+<tr>
+<td>Deleting 1% of training rows from the sum-only ridge</td>
+<td>6 s, against 131 s to retrain</td>
+</tr>
+</tbody>
+</table>
+<p>Sign codes beat PQ in three vector families tested.</p>
+<h3>3.2 Prediction (fraud and graph benchmarks)</h3>
+<p>GADBench, AUPRC %, mean over all 10 official masks unless noted (T-Social: 3). Boosting uses own + 1- and 2-hop neighbour means. XGB-Graph is the published tree baseline with neighbour aggregation (tuned, Table 4).</p>
+<table>
+<thead>
+<tr>
+<th>Dataset (fully supervised)</th>
+<th>Sum-only ridge</th>
+<th>MLP</th>
+<th>Boosting</th>
+<th>Published XGB-Graph</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Tolokers</td>
+<td>50.6</td>
+<td>53.8</td>
+<td>58.2</td>
+<td>53.9</td>
+</tr>
+<tr>
+<td>Questions</td>
+<td>8.7</td>
+<td>18.0</td>
+<td>23.6</td>
+<td>18.2</td>
+</tr>
+<tr>
+<td>T-Finance</td>
+<td>79.0</td>
+<td>85.6</td>
+<td>89.9</td>
+<td>90.1</td>
+</tr>
+<tr>
+<td>Weibo</td>
+<td>92.2</td>
+<td>94.5</td>
+<td>98.0</td>
+<td>97.1</td>
+</tr>
+<tr>
+<td>T-Social (3 masks, with degree and bigger config)</td>
+<td>56.0</td>
+<td>n/a</td>
+<td>98.3</td>
+<td>97.3</td>
+</tr>
+<tr>
+<td>Reddit (no signal; base rate about 3%)</td>
+<td>6.8</td>
+<td>6.5</td>
+<td>6.6</td>
+<td>5.3</td>
+</tr>
+</tbody>
+</table>
+<p>Reading: boosting matches or beats the published tree baselines, and the ridge trails boosting everywhere. The semi-supervised setting (100 labels) shows the same pattern, e.g. T-Finance boosting 77.9 against published XGBoost 70.9; Questions is the exception, where neighbour means hurt (6.8 vs published 9.1). YelpChi and Amazon: boosting within 0-2 points of the published tree results.</p>
+<p>Hypervector-style encodings, tried to close the gap: a level (thermometer) code with hashed bound feature pairs lifts the sum-only ridge by 2-8 points (T-Finance 79 to 88, YelpChi 62 to 73.5). The gain comes from the hash bucket count (16,384 buckets: 73.5; 8,192: 70.3), not from more pairs or triples. Boosting stays ahead.</p>
+<p>Other benchmarks:
+- ogbn-arxiv (accuracy): GraphSAGE 0.719, MLP 0.691, sum-only ridge 0.655, improved to 0.704 with 3-hop inputs, a wider map and Correct-and-Smooth. My GCN/SGC reproduce published Planetoid numbers within about 1 point.
+- HDGL (published hypervector graph method): reproduces from the authors' code (79.1 / 70.9 / 76.0), but they fit on train plus validation nodes while the baselines use train only. With equal labels a plain 2-hop ridge is 6-7 points higher.
+- ogbg-molhiv: a Morgan fingerprint forest is best on all 6 splits; the hypervector sketch ties with WL counts.
+- Internal datasets (values omitted): boosting with neighbour and transaction aggregates led on Elliptic and Elliptic++; hypervector-style models won only on a temporal graph's own features before aggregation; no gain from level + pair encodings there.
+- Synthetic AML: structural features lifted boosting from 0.288 to 0.416 (partly a generator artefact). Federated sum-only ridge across non-IID banks: macro AP 0.280 against 0.178 for local models. Synthetic, so it shows the mechanism works, not that it works on real banks.</p>
+<h3>3.3 Checks that changed conclusions</h3>
+<ul>
+<li>Published MLP numbers on YelpChi / Amazon (47.7 / 87.3) looked beatable by my MLP (61 / 91). Cause found: GADBench trains full batch, one step per epoch; my MLP in that style gives 47-52 / 88-90 at 100-200 steps. Their MLP is under-trained; this is not a flaw in my MLP.</li>
+<li>A bigger boosting config and node degree changed five datasets by at most 0.9 points, so margins over published numbers are not under-tuning artefacts. T-Social (2.3M training rows) is the exception (+3 and +2 points).</li>
+<li>Differential privacy on the sum-only ridge failed to keep accuracy.</li>
+</ul>
+<h2>4. The business case for hypervectors</h2>
+<p>What a buyer would actually pay for, ranked by how well the evidence supports it:</p>
+<ol>
+<li><strong>Cheap, compact similarity search over entity records</strong> (entity resolution, deduplication, case matching). Binary sign codes with exact re-rank give higher recall than PQ at equal memory, and Lance's IVF Hamming index makes it fast at millions of records. Evidence: strong, measured on three vector families and at 2M scale. Gap: no comparison against the strongest alternatives (HNSW with scalar quantisation, vendor vector databases) on a buyer's own data.</li>
+<li><strong>Models that can forget and merge exactly.</strong> Because the sum-only ridge keeps only sums, removing a customer's rows is a subtraction (6 s versus 131 s retraining at 1%), banks can contribute statistics instead of rows, and streaming updates are exact. This matters for data-deletion obligations and for multi-bank collaboration. Evidence: mechanism verified, synthetic federation shows a gain for small banks. Gaps: the mechanism is already published (this is classical ridge on sufficient statistics), differential privacy on it failed, boosting can also be federated by score averaging at a small loss, and no real bank data was tested.</li>
+<li><strong>Per-fact attribution.</strong> A match score is an exact sum of per-fact contributions, which suits audit trails. Evidence: it is exact for the similarity score; no human-judged explanation study was done and nothing showed it beats EBM or tree explanations.</li>
+<li><strong>Lance-native storage.</strong> Vectors and codes sit in Lance tables beside the graph data lance-csr already serves, so one store handles graph traversal, vector search and updates. This is a product-fit argument rather than a measured one.</li>
+</ol>
+<p>What the evidence does not support: selling hypervectors as a more accurate fraud or graph model. Anyone who benchmarks it against boosting on neighbour-aggregated features will find boosting ahead. Positioning should be "good enough accuracy with deletion, federation and compact search", never "better accuracy".</p>
+<p>Open items that need outside input: real bank-style data (none public), buyer-demand interviews, cross-bank neighbour federation (the strongest accuracy lever, neighbour information, crosses institutional boundaries), and a privacy mechanism that keeps accuracy.</p>
+<h2>5. Pros and cons</h2>
+<table>
+<thead>
+<tr>
+<th>Pros</th>
+<th>Cons</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sign codes + exact re-rank beat PQ/OPQ at equal bytes (0.918 vs 0.718 at 64 B)</td>
+<td>No accuracy advantage over boosting or a plain MLP on any real dataset</td>
+</tr>
+<tr>
+<td>Fast approximate search: 7.6x over brute force at 2M records on Lance, overlap 0.988</td>
+<td>Sum-only ridge trails boosting on every fraud table (e.g. YelpChi 61.7 vs 92.2)</td>
+</tr>
+<tr>
+<td>Exact federation, deletion and streaming for the ridge; deletion about 20x faster than retraining</td>
+<td>The federation/deletion mechanism is already published; differential privacy on it failed</td>
+</tr>
+<tr>
+<td>Tiny, simple models; sums are easy to audit and merge</td>
+<td>Level + pair encodings need large hash tables (16k buckets) to help, and still trail boosting</td>
+</tr>
+<tr>
+<td>Exact per-fact attribution of match scores</td>
+<td>Explainability advantage over EBM/trees not demonstrated; no human evaluation</td>
+</tr>
+<tr>
+<td>Native fit with Lance tables and the lance-csr graph stack</td>
+<td>Published hypervector graph results (HDGL) did not hold under equal label budgets</td>
+</tr>
+<tr>
+<td>Additive code: upstream crates untouched, easy to rebase or drop</td>
+<td>Own implementations only; not the benchmark authors' code; several splits inferred; the plain index methods still panic on a bad id (<code>try_*</code> variants return errors)</td>
+</tr>
+<tr>
+<td>Graph context (neighbour averaging) helps every model, so the graph engine is the real asset</td>
+<td>Real-data evidence is thin: AML results are synthetic; no buyer interviews; internal datasets cannot be published</td>
+</tr>
+</tbody>
+</table>
+<h2>6. Recommendation</h2>
+<ol>
+<li>Treat hypervectors as an infrastructure feature (compact search, exact deletion/merge), not as a modelling edge, and ship boosting on neighbour-aggregated features where accuracy matters.</li>
+<li>The next evidence worth buying: a head-to-head of the sign-code index against HNSW and scalar quantisation on a customer's entity data, and a pilot where two institutions share ridge sufficient statistics plus neighbour aggregates.</li>
+<li>If those do not show a clear operational win, the accuracy results say the hypervector layer should stay an experiment.</li>
+</ol>
+<h2>7. Caveats</h2>
+<ul>
+<li>All splits follow GADBench's released masks where available; YelpChi / Amazon use my inferred 70/10/20 split (the official masks give the same MLP result).</li>
+<li>Published GADBench numbers are tuned by a 100-trial search (Table 4) or default settings (Table 11); mine pick among 3-4 boosting configs by validation.</li>
+<li>DGraph-Fin comes from a third-party Hugging Face copy because the official site was down; its licence is not stated. Internal use only.</li>
+<li>Single-run numbers carry noise of roughly 0.01 AUPRC on the temporal graph and up to a few points on small semi-supervised draws.</li>
+</ul>
