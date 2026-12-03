@@ -55,7 +55,7 @@ Sources: `experiments/phase3/ogbg_molhiv.out`, `ogbg_molhiv2.out`. Paired bootst
 
 ## Review-fraud graphs: YelpChi and Amazon (GADBench fully-supervised protocol, own implementation; AUPRC % / AUROC %)
 
-Split: 70% train / 10% validation / 20% test, stratified, 3 seeds (GADBench Table 3 gives 70% training for these two; the 1:2 validation:test split is my assumption). MLP check (`gad_mlp_check.out`): no choice of input scaling, class weighting, width or epochs brings my MLP down to the published 47.7 (Yelp) / 87.3 (Amazon); it stays at 58-61 / 91-92 on own features (the check's own-feature baseline reads 61.1 on Yelp against 64.9 in the table: it standardises on train rows only), so the published MLP cells are not reproducible by me and should not be compared. Amazon: labelled nodes only (index 3305 on, 8,639 nodes, 9.5% fraud), as in GADBench.
+Split: 70% train / 10% validation / 20% test, stratified, 3 seeds (GADBench Table 3 gives 70% training for these two; the 1:2 validation:test split is my assumption). MLP check (`gad_mlp_check.out`): no choice of input scaling, class weighting, width or epochs brings my MLP down to the published 47.7 (Yelp) / 87.3 (Amazon); it stays at 58-61 / 91-92 on own features (the check's own-feature baseline reads 61.1 on Yelp against 64.9 in the table: it standardises on train rows only), so my minibatch MLP does not match the published cells. EXPLAINED later (`gad_mlp_fullbatch.out`): GADBench trains full batch, one Adam step per epoch; my MLP in that style (h 16-64, lr 0.01, class-weighted, official masks) gives Yelp 42.3 / 46.5 / 49.3 / 55.1 at 100 / 200 / 500 / 2000 steps (h=16) and 48.2 / 52.7 / 57.3 / 58.6 (h=64), Amazon 86.4 / 88.0 / 90.3 (h=16), 88.3 / 89.8 / 90.2 (h=64). The published 47.7 / 87.3 sit at 100-200 full-batch steps: their MLP is under-trained, mine is not. Official masks (identical for masks 0-2 on these two) do not change my MLP (Yelp 60.6-61.4, Amazon 89.6). Amazon: labelled nodes only (index 3305 on, 8,639 nodes, 9.5% fraud), as in GADBench.
 
 | Dataset, inputs | HV-style sum-only ridge | MLP | Boosting | Published GADBench (AUPRC %, tuned models) |
 |---|---|---|---|---|
@@ -82,6 +82,7 @@ Own implementation (`experiments/phase3/gad_other.py`, `gad_other.out`; data con
 | Weibo, full | 92.2 | 94.5 | 98.0 | 96.0 | MLP 84.88, XGBoost 94.49, XGB-Graph 97.06, RF-Graph 96.95 |
 | T-Social, full (masks 0-2) | 56.0 | n/a | 92.7 (with degree + max/min/sum/std and a bigger config: **98.3**, masks 0-2) | 14.2 | XGBoost 16.60, MLP 9.69, NA 79.21, XGB-Graph 97.34, RF-Graph 97.63 |
 | DGraph-Fin, full (official split, 1 run; internal-use third-party copy) | 4.02 | n/a | 4.40 (+degree) | 2.72 | XGBoost 2.75, MLP 2.69, XGB-Graph 3.79, NA 4.13, BWGNN 3.97 |
+| DGraph-Fin, semi (10 draws, 20+80 train / 20+80 val; same copy) | 1.93 (own 1.76) | n/a | 2.17 (+degree; own 2.06; sd 0.17) | 2.06 | none compared; base rate 1.26% |
 | Elliptic, full (GADBench protocol reconstructed from their notebook; internal data) | 30.0 | n/a | 80.0 (own only 78.5, +1hop 79.4) | 78.5 | XGBoost 76.93, RF 78.42, XGB-Graph 77.78, RF-Graph 78.86, MLP 43.77 |
 | Reddit, semi (100 labels) | 3.9 | 4.4 | 4.2 | 4.2 | XGBoost 4.1, NA 4.1, best GNN 4.9 (Table 11, default hparams) |
 | Tolokers, semi | 34.9 | 38.4 | 36.0 | 32.1 | XGBoost 31.0, NA 31.2, GHRN 35.9, BWGNN 35.3 |

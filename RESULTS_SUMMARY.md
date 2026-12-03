@@ -23,7 +23,7 @@ No hypervector-specific accuracy or explainability advantage over a plain MLP, t
 - **ogbg-molhiv**: the Morgan fingerprint forest is best on all 6 splits. The HV sketch ties with WL counts. Richer fingerprints help only the official split (0.809 -> 0.842), and that feature set was chosen by looking at test AUC, so I do not count it.
 - **Level + pair encodings on temporal Elliptic++** (internal): no gain over the Fourier ridge (0.555 vs 0.610), and boosting is 0.723. Cause (validation overfit under temporal shift) is a hypothesis, not tested.
 - **More encoding capacity on YelpChi** (32k pairs, triples, neighbour std): inside seed noise or worse. Only bucket count mattered (16,384 buckets: 73.5; 8,192: 70.3).
-- **My MLP on YelpChi / Amazon** scores 58-61 / 91-92 against the published 47.7 / 87.3 under every ablation. Unexplained; those published MLP cells are not comparable.
+- **My MLP on YelpChi / Amazon** scores 58-61 / 91-92 against the published 47.7 / 87.3. Explained: GADBench trains full batch, one step per epoch; my MLP in that style reproduces 47-52 / 88-90 at 100-200 steps. The published MLP is under-trained, so it is a weak baseline, not evidence my MLP is wrong.
 - **GADBench Questions, semi-supervised**: boosting with neighbour means (6.8) is below published XGBoost (9.1); neighbour means hurt there.
 
 ## Caveats that apply across the tables
@@ -35,7 +35,7 @@ No hypervector-specific accuracy or explainability advantage over a plain MLP, t
 - Weibo semi-supervised: boosting with neighbour means (85.7-87.1) is far above published XGBoost / NA (62.1 / 69.3) and level with published GCN (86.0); the gap to NA is large and rests on my own aggregation and 3 boosting configs against default hyperparameters.
 - T-Social (5.8M nodes): the first boosting run (1+2-hop means, 3 configs) gave 92.7 AUPRC fully supervised, 4.6 below published XGB-Graph (97.3). Adding node degree (+2) and a bigger boosting config (+3) gives 98.3 over masks 0-2, 0.7 above published. Semi-supervised 40.4 (masks 34.8 / 53.0 / 33.4) with the original features against published XGBoost 6.1 and BGNN 58.2. Re-running Tolokers, T-Finance, Questions, Weibo and Reddit with the bigger config and degree changed results by at most 0.9 points (inside the spread across masks), so the other margins over published numbers are not inflated by under-tuning; T-Social, with 2.3M training rows, is the exception.
 - DGraph-Fin comes from a third-party Hugging Face copy (the official site was down); internal use only.
-- Not run: DGraph-Fin semi-supervised draws.
+- DGraph-Fin semi-supervised (10 draws): boosting 2.17 AUPRC with degree (own 2.06) against a 1.26% base rate; no published number compared.
 
 ## Where to start reading
 
