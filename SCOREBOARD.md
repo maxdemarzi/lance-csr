@@ -206,3 +206,15 @@ Update: the YelpChi gain is from bucket count, not pair count: 16k pairs at 16,3
 | TU graph classification: DD / PROTEINS / NCI1 | weighted F1 | 0.758 / **0.726** / **0.651** (GraphHD) | | **0.760** / 0.722 / 0.630 (log node count only) |
 | MNIST incremental clustering (HDLouvain, 50% bootstrap) | NMI | 0.629 | **0.817** (full Louvain) | |
 | Hyperdimensional Probe, Llama-3.2-1B | P@1 seen / unseen pairs | 0.525 / 0.001 | LLM top-1 0.341 | lookup table 0.460 / 0.000 |
+
+## Entity-resolution head-to-head (2026-12-05; Leipzig public sets + 1M synthetic; `experiments/phase4/er_search.py`)
+
+Recall@1 of each method's own ranking (in brackets: true match in its top 100). Indexed rows use Lance IVF_FLAT probing 20% of partitions.
+
+| Set | Exact field-match scan | HDC raw-1024 | HDC sign-4096 | bge-small dense | Token blocking |
+|---|---|---|---|---|---|
+| DBLP-ACM | 0.991 | **0.994** | 0.993 | 0.989 | 0.969 (1.000) |
+| Abt-Buy | 0.566 | 0.515 (0.857) | 0.310 (0.550) | **0.718 (0.998)** | 0.599 (0.996) |
+| Amazon-Google | 0.467 | 0.528 (0.974) | 0.302 (0.837) | **0.642 (0.996)** | 0.480 (0.928) |
+| DBLP-Scholar, indexed | 0.852 (full scan) | 0.892 (0.947) | 0.861 (0.910) | **0.979 (0.998)** | 0.937 (0.999) |
+| Synthetic 1M, indexed (ms, B/record) | 1.000 (121 ms, full scan) | 0.979 (167 ms, 2,048 B) | 0.969 (10 ms, 512 B) | 0.971 (47 ms, 768 B) | **0.998 (5 ms, 108 B)** |

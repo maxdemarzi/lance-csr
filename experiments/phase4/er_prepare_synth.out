@@ -1,0 +1,9 @@
+generated 1000000 people in 265 s
+synthetic-1m: 10000 queries, 1000000 references, 11969 trigrams, fields ['first', 'last', 'street', 'city', 'state', 'zip', 'dob', 'phone', 'gender']; built in 351 s
+c:\Users\maxde\lance-csr\experiments\phase4\er_prepare.py:258: UserWarning: Sparse invariant checks are implicitly disabled. Memory errors (e.g. SEGFAULT) will occur when operating on a sparse tensor which violates the invariants, but checks incur performance overhead. To silence this warning, explicitly opt in or out. See `torch.sparse.check_sparse_tensor_invariants.__doc__` for guidance.  (Triggered internally at C:\actions-runner\_work\pytorch\pytorch\aten\src\ATen\Context.cpp:855.)
+  T = torch.sparse_coo_tensor(np.vstack([M.row, M.col]), M.data, (b - a, V)).to(dev).float()
+  HDC D=1024 done (390 s)
+  HDC D=4096 done (470 s)
+Loading weights:   0%|          | 0/199 [00:00<?, ?it/s]Loading weights: 100%|##########| 199/199 [00:00<00:00, 6504.62it/s]
+  dense done (776 s)
+  tokens done (808 s)

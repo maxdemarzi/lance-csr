@@ -55,3 +55,7 @@ No hypervector-specific accuracy or explainability advantage over a plain MLP, t
 | All at once | One encoding classifies, retrieves, decodes (100%), explains and deletes exactly | Best at none: AUC 0.877 vs LightGBM 0.927 |
 
 Second pass, the same day (every HDC Labs research post checked): raw-sum bundles (their convention) double analogy capacity and beat exact NN at finding corrupted duplicates, but the field-match score they approximate does slightly better. On five of six TU graph benchmarks, node count alone is within 2 F1 points of GraphHD. HDLouvain's incremental clustering is 3-7x faster than full Louvain but loses about 20 NMI points on MNIST.
+
+## Follow-up 2026-12-05: entity-resolution head-to-head (`experiments/phase4/er_search.py`)
+
+Raw-sum HDC in a Lance vector index against token blocking, a small text-embedding model (bge-small) and an exact field-match scan, on DBLP-ACM, Abt-Buy, Amazon-Google, DBLP-Scholar and 1M synthetic person records. Searched exhaustively, HDC ties or beats the field-match score it encodes. Behind an IVF index it loses 6-30 points of recall unless probed widely. Token blocking gets 0.9995 at 1M after re-ranking, at 5 ms and 108 B per record; the best indexed HDC gets 0.969 at 10 ms and 512 B. The embedding model wins on product text. No clear win for HDC, so the hypervector layer stays an experiment (HV_REPORT section 3.5).

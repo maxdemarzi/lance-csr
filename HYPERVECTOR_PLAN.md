@@ -1979,3 +1979,31 @@ Weighted F1 of the published algorithms (D=10,000) and controls without hypervec
 | DD | 0.752 (degree 0.758) | 0.735 / 0.577 | 0.755 | **0.760** |
 
 Matched pairs with the same node count: the as-released encoding is identical in 100% of pairs (confirming the review's audit). The published Order encoding is identical in 21-64% of pairs, GraphHD in 0-11%. With sum-then-sign, the degree version of published GraphHD-Order collapses (every graph encodes nearly alike). The raw-sum variant avoids that on MUTAG and NCI1 but is worse elsewhere. Reading: GraphHD-Order is significantly worse than GraphHD in almost every cell (as the paper's own table says), and the paper's "near-equal" result is explained by something bigger: on DD, PROTEINS, NCI1, MUTAG and PTC_FM, node count alone is within 0-2 points of GraphHD. These benchmarks mostly measure graph size. Only ENZYMES needs structure. Our phase 0b GraphHD check never ran this control.
+
+## 2026-12-05: entity-resolution head-to-head (public Leipzig sets + 1M synthetic; `experiments/phase4/er_prepare.py`, `er_search.py`, `er_search.out`)
+
+The test recommendation 2 of HV_REPORT asked for. Each generator proposes 100 candidates per query; the same exact field-match score (trigram cosine per string field, graded level match per number, equality per category) then re-ranks them. Generators: an exact full scan with that score (the ceiling HDC approximates); HDC raw sums (role-bound fields, `sign(trigram TF @ item vectors)` per string, 32 quantile levels per number) in Lance at D = 1,024 and 4,096 (float16, cosine); sign bits of the same records (Lance Hamming); bge-small-en-v1.5 embeddings in Lance (cosine); schema-agnostic token blocking (word tokens, blocks above max(100, 1% of references) purged, weighted common-block ranking). Lance: brute force, plus IVF_FLAT with sqrt(N) partitions at nprobes 5% and 20% when there are 20k+ references. Data: DBLP-ACM, Abt-Buy, Amazon-Google, DBLP-Scholar (Leipzig, CC BY 4.0) and 1M Faker person records with 10,000 query copies carrying 2-4 corruptions each (typo, missing field, first/last swap, day/month swap, year +-1, zip or phone digit change).
+
+Recall@1 of the generator's own ranking / candidate recall@100 / median ms per query / bytes per record in the index:
+
+| Set (references) | Exact field-match scan | HDC raw-1024 | HDC sign-1024 | HDC sign-4096 | bge-small dense | Token blocking |
+|---|---|---|---|---|---|---|
+| DBLP-ACM (2.3k) | 0.991 / - / 0.2 | 0.994 / 1.000 / 19 / 1,024 | 0.991 / 1.000 / 3 / 128 | 0.993 / 1.000 / 4 / 512 | 0.989 / 1.000 / 9 / 768 | 0.969 / 1.000 / 1 / 155 |
+| Abt-Buy (1.1k) | 0.566 / - / 0.1 | 0.515 / 0.857 / 12 | 0.266 / 0.560 / 3 | 0.310 / 0.550 / 3 | **0.718 / 0.998** / 6 | 0.599 / 0.996 / 1 / 102 |
+| Amazon-Google (3.2k) | 0.467 / - / 0.7 | 0.528 / 0.974 / 26 | 0.236 / 0.797 / 3 | 0.302 / 0.837 / 4 | **0.642 / 0.996** / 11 | 0.480 / 0.928 / 1 / 247 |
+| DBLP-Scholar (64k), brute force | 0.852 / - / 7 | 0.913 / 0.981 / 194 | 0.898 / 0.978 / 9 | 0.910 / 0.982 / 28 | **0.980 / 0.999** / 76 | 0.937 / 0.999 / 1 / 116 |
+| DBLP-Scholar, IVF nprobes 5% / 20% | | 0.617 / 0.892 (8 / 15 ms) | 0.627 / 0.858 (3 ms) | 0.619 / 0.861 (3 ms) | 0.970 / 0.979 (5 / 7 ms) | |
+| Synthetic 1M, brute force | 1.000 / - / 121 | 1.000 / 1.000 / 2,283 | 1.000 / 1.000 / 70 | 1.000 / 1.000 / 367 | 0.998 / 1.000 / 899 | **0.998 / 1.000 / 5 / 108** |
+| Synthetic 1M, IVF nprobes 5% / 20% | | 0.935 / 0.979 (50 / 167 ms) | 0.905 / 0.918 (6 ms) | 0.917 / 0.969 (6 / 10 ms) | 0.944 / 0.971 (17 / 47 ms) | |
+
+Recall@1 after re-ranking each generator's top 100 with the field-match score is capped by that score: 0.991 / 0.57 / 0.47-0.55 / 0.85-0.87 / 1.000 on the five sets. Token blocking reaches 0.9995 at 1M.
+
+Reading:
+- HDC raw sums carry the field-match score into one vector faithfully: brute-force HDC ties the exact scan on DBLP-ACM and the 1M set, and as a ranking it beats the scan on Amazon-Google (+6 points) and DBLP-Scholar (+6). The compression works.
+- But HDC records cluster poorly. IVF at 5% of partitions loses 30 points on DBLP-Scholar and 6-9 at 1M, where dense embeddings lose 1 and 5. To hold recall, HDC needs brute force or a wide probe, which costs more time than the exact scan it replaces (raw-1024 at 1M: 167 ms at 20% vs 121 ms full scan).
+- Plain token blocking, a 20-line inverted index, is the strongest candidate generator: candidate recall@100 of 0.93-1.000 on every set, 1-5 ms per query, 100-250 B per record, and 0.9995 at 1M after re-ranking. HDC beats it only on Amazon-Google (candidate recall 0.974 vs 0.928), where dense embeddings beat both (0.996).
+- On product text, a small dense model is better than the field-match score itself (0.72 vs 0.57 on Abt-Buy), so HDC, which approximates that score, cannot win there.
+- Sign codes lose 25-30 points against raw sums on product text but nothing on bibliographic or person records. Ties from even-count sums are not the cause (Amazon-Google has the fewest zero entries, 7%, and loses most). Sign-1024 at 1M plateaus at 0.92 under IVF; sign-4096 reaches 0.969 at 10 ms and 512 B, the best indexed HDC point, still below blocking at 5 ms and 108 B.
+- Verdict for recommendation 5: no clear win in recall per byte or latency. Token blocking plus field-match re-ranking is better on structured records; a dense model is better on text.
+
+Caveats: the synthetic corruptions leave most word tokens intact, which suits blocking; heavier corruption (a typo in every field, transliterated names) might change the ranking and was not tested. DBLP-ACM, Abt-Buy and Amazon-Google ran with Lance limited to one thread, DBLP-Scholar and the 1M set with Lance's default threads, so latencies compare within a set, not across sets. One seed of the synthetic set; IVF_FLAT only (no HNSW for HDC vectors). Brute-force rows at 1M used 500 queries, IVF rows 2,000, the exact scan 1,000.
