@@ -1,0 +1,17 @@
+
+## Class-incremental, no replay (held-out 30% test)
+dataset | method | hp | final test acc (all classes) | test acc on first block's classes | same, joint shuffled stream
+  isolet | hd_sum | 0.5 | 0.8866 | 0.8219 | joint 0.8866 / 0.8219
+  isolet | hd_bin_sum | 1.0 | 0.8655 | 0.8127 | joint 0.8655 / 0.8127
+  isolet | hd_onlinehd | (0.5, 0.035) | 0.8987 | 0.8161 | joint 0.9066 / 0.8592
+  isolet | sgd_raw | 0.01 | 0.4134 | 0.0336 | joint 0.9291 / 0.9044
+  isolet | sgd_hd | (0.5, 0.01) | 0.5013 | 0.1232 | joint 0.9067 / 0.8862
+  isolet | hat | None | 0.8494 | 0.7694 | joint 0.8507 / 0.7664
+  isolet | arf | None | 0.0718 | 0.0000 | joint 0.7187 / 0.5175
+  har | hd_sum | 0.5 | 0.8219 | 0.7742 | joint 0.8219 / 0.7742
+  har | hd_bin_sum | 1.0 | 0.8411 | 0.8016 | joint 0.8411 / 0.8016
+  har | hd_onlinehd | (0.5, 0.035) | 0.8670 | 0.7826 | joint 0.8732 / 0.8185
+  har | sgd_raw | 0.01 | 0.3590 | 0.0000 | joint 0.9595 / 0.9757
+  har | sgd_hd | (0.5, 0.01) | 0.3929 | 0.0567 | joint 0.9437 / 0.9578
+  har | hat | None | 0.5715 | 0.6351 | joint 0.6864 / 0.8427
+  har | arf | None | 0.1663 | 0.0000 | joint 0.7675 / 0.8027

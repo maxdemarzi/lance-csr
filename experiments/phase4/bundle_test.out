@@ -1,0 +1,43 @@
+train 34189, test 14653; encode 385 us/record (numpy, unoptimised)
+
+## J1 classify income: test AUC (clean / 2 fields corrupted / 4 fields corrupted)
+HDC class sums (single pass, deletable) | 0.8451 | 0.8202 | 0.8048
+HDC OnlineHD (single pass) | 0.8773 | 0.8598 | 0.8433
+logistic, one-hot (batch) | 0.9024 | 0.8690 | 0.8310
+LightGBM (batch) | 0.9266 | 0.8921 | 0.8609
+
+## J2 find the stored record from a corrupted copy: recall@1 over 10,000 stored, 2,000 queries
+fields corrupted | HDC Hamming (1,250 B/record) | exact NN on one-hot + standardised numerics
+0 | 0.9650 | 0.9995
+2 | 0.6965 | 0.7105
+4 | 0.4145 | 0.4300
+6 | 0.1715 | 0.1680
+
+## J3 decode each field from the stored 1,250-byte vector alone (10,000 stored test records)
+age | numeric, level within +-1 of 32 | 1.0000
+fnlwgt | numeric, level within +-1 of 32 | 1.0000
+education-num | numeric, level within +-1 of 32 | 1.0000
+capital-gain | numeric, level within +-1 of 32 | 1.0000
+capital-loss | numeric, level within +-1 of 32 | 1.0000
+hours-per-week | numeric, level within +-1 of 32 | 1.0000
+workclass | categorical, 9 values, exact | 1.0000
+education | categorical, 16 values, exact | 1.0000
+marital-status | categorical, 7 values, exact | 1.0000
+occupation | categorical, 15 values, exact | 1.0000
+relationship | categorical, 6 values, exact | 1.0000
+race | categorical, 5 values, exact | 1.0000
+sex | categorical, 2 values, exact | 1.0000
+native-country | categorical, 41 values, exact | 1.0000
+mean over fields | | 1.0000  (raw row: 1.0000)
+
+## J4 explanation fidelity: margin drop when removing top-2 attributed fields vs 2 random fields (2,000 test rows)
+model | top-2 drop / mean |margin| | random-2 drop / mean |margin| | note
+HDC class sums (exact field terms) | 0.751 | 0.146 | removal = dropping the term, so fidelity is exact by construction
+LightGBM + TreeSHAP (feature set missing) | 0.333 | -0.046 | missing-value routing is not the same as removing the SHAP term
+
+## J5 add or delete one training record
+HDC class sums: 624 us per add or delete (GPU, exact); LightGBM refit on the remaining rows: 2.8 s
+
+## Resources
+HDC: codebooks 0.38 MB (could be regenerated from seeds), class memory 80 KB, 1,250 B per stored record
+Specialists: LightGBM model 1.36 MB; raw row about 32 B (dictionary-coded)

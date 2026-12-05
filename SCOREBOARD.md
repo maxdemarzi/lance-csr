@@ -7,7 +7,7 @@ Rules:
 - `HV` = our hypervector method (best variant). The best score in each row is in **bold**.
 - Internal-use datasets (Elliptic, Elliptic++, WDC, cleaned TU mirror, Kaggle AMLworld page) are never published; do not copy these tables outside the private fork.
 - Single runs unless an sd is shown. Boosting run-to-run noise on Elliptic++ is about 0.01; GNN seed sd is about 0.01 and its run-to-run swing with training length is larger.
-- Last updated: 2026-12-02.
+- Last updated: 2026-12-04.
 
 ## Node classification: OGB ogbn-arxiv (official split, test accuracy; ODC-BY data)
 
@@ -187,3 +187,19 @@ Note (YelpChi level+pair follow-up, 2026-12-01): 32k pairs 71.6, pairs+triples 7
 Update: the YelpChi gain is from bucket count, not pair count: 16k pairs at 16,384 buckets 73.5; 32k pairs at 16,384 buckets 73.0.
 
 | Sign codes tying float HNSW (ogbn-arxiv, public, 2026-12-03) | Ties accuracy, not speed/memory: rand 1024-bit binary HNSW + re-rank 500 = 0.995 at 1.28 ms vs float HNSW 0.995 at 0.27 ms; with the 512 B floats the index+floats memory equals HNSW's 768 B. PCA-whitened codes were worse (0.85). | `ann_public_tie.py` |
+
+## HDC property tests (2026-12-04, public data; `experiments/phase4/`, plan section "the HDC Labs claims")
+
+| Test | Metric | HV (best variant) | Best non-HV | Control without hypervectors |
+|---|---|---|---|---|
+| isolet one-pass stream | prequential acc | 0.884 (OnlineHD) | **0.891** (SGD) | |
+| electricity one-pass stream | prequential acc | 0.769 | **0.916** (SGD on HDC features) | |
+| covertype one-pass stream (100k) | prequential acc | 0.778 | **0.924** (SGD on HDC features) | |
+| isolet class-incremental, no replay | test acc | **0.899** (OnlineHD) | 0.849 (Hoeffding tree) | nearest class mean 0.881 |
+| har class-incremental, no replay | test acc | **0.867** (OnlineHD) | 0.572 (Hoeffding tree) | nearest class mean 0.842 |
+| Language ID, 30% characters corrupted | acc | 0.843 (D=10,000) | 0.790 (naive Bayes) | **0.909** (trigram centroid) |
+| Language ID, clean | acc | 0.954 | **0.995** (naive Bayes) | 0.972 |
+| Adult income (clean / 4 fields corrupted) | AUC | 0.877 / 0.843 | **0.927 / 0.861** (LightGBM) | |
+| Adult duplicate retrieval, 2 fields corrupted | recall@1 | 0.697 | **0.711** (exact NN on raw) | |
+| ISOLET, binary HDC D=4,096 vs int8 logistic | acc / analytic nJ | 0.903 / 910 | **0.967 / 25** | |
+| Hyperdimensional Probe, Llama-3.2-1B | P@1 seen / unseen pairs | 0.525 / 0.001 | LLM top-1 0.341 | lookup table 0.460 / 0.000 |

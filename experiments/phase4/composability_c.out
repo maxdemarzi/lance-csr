@@ -1,0 +1,11 @@
+
+## C. Language identification from character trigrams (papluca/language-identification)
+train 70000, test 10000, 20 languages
+HDC D=1000: single-pass fit 30.3 s (GPU encode)
+HDC D=10000: single-pass fit 27.3 s (GPU encode)
+NB fit 0.6 s, logistic fit 100.5 s
+corruption p | HDC D=1000 (float / binary memory) | HDC D=10000 (float / binary) | trigram NB | trigram logistic | trigram centroid (no HDC)
+0.0 | 0.9134 / 0.8556 | 0.9544 / 0.9415 | 0.9945 | 0.9869 | 0.9720
+0.1 | 0.8711 / 0.7763 | 0.9347 / 0.9147 | 0.9924 | 0.9633 | 0.9610
+0.2 | 0.7878 / 0.6602 | 0.8982 / 0.8638 | 0.9621 | 0.8837 | 0.9413
+0.3 | 0.6790 / 0.5143 | 0.8430 / 0.7881 | 0.7898 | 0.7025 | 0.9087

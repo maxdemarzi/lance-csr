@@ -1,0 +1,5 @@
+D | M | noise | all-factors acc (cap 3000) | mean iters
+2000 | 50 | 0 | 0.455 | 15 | converged 1.00
+4000 | 100 | 0 | 0.430 | 31 | converged 1.00
+8000 | 100 | 0 | 0.485 | 14 | converged 1.00
+8000 | 200 | 0 | 0.320 | 89 | converged 1.00

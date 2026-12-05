@@ -1,10 +1,11 @@
 <!doctype html><meta charset=utf-8><title>Hypervectors on lance-csr</title><style>body{font-family:Segoe UI,Arial,sans-serif;max-width:860px;margin:24px auto;font-size:11pt;line-height:1.45}table{border-collapse:collapse;width:100%;margin:10px 0;font-size:9.5pt}th,td{border:1px solid #bbb;padding:4px 6px;vertical-align:top}th{background:#eee}code{background:#f3f3f3;padding:0 3px}h1{font-size:20pt}h2{font-size:14pt;margin-top:22px}</style><h1>Hypervectors on lance-csr: changes, test results, business case, pros and cons</h1>
-<p>Private fork <code>maxdemarzi/lance-csr</code>, branch <code>hv/sota</code>, as of 2026-12-02. Numbers that come from internal-use datasets (Elliptic, Elliptic++, WDC, the cleaned TU mirror, the Kaggle AMLworld page, the Hugging Face copy of DGraph-Fin) are left out or described without values; they must not leave this fork. Full evidence: <code>SCOREBOARD.md</code> (latest numbers), <code>HYPERVECTOR_PLAN.md</code> (append-only log), <code>RESULTS_SUMMARY.md</code> (one-page guide).</p>
+<p>Private fork <code>maxdemarzi/lance-csr</code>, branch <code>hv/sota</code>, as of 2026-12-04. Numbers that come from internal-use datasets (Elliptic, Elliptic++, WDC, the cleaned TU mirror, the Kaggle AMLworld page, the Hugging Face copy of DGraph-Fin) are left out or described without values; they must not leave this fork. Full evidence: <code>SCOREBOARD.md</code> (latest numbers), <code>HYPERVECTOR_PLAN.md</code> (append-only log), <code>RESULTS_SUMMARY.md</code> (one-page guide).</p>
 <h2>1. Bottom line</h2>
 <ul>
 <li>No accuracy or explainability advantage for hypervectors was found on any real dataset. Against tuned gradient boosting, a plain MLP and an interpretable boosting model (EBM), the hypervector and sum-only ridge models tie or trail on the same features.</li>
 <li>The genuine strengths are operational: compact binary codes that search better than product quantisation at equal bytes, a fast Lance Hamming index, and a model (the sum-only ridge) that supports exact federation, deletion and streaming.</li>
 <li>The biggest accuracy lever in every graph experiment was not the model family but <strong>neighbour averaging</strong> (mean of neighbour features over 1-2 hops), which helps boosting just as much.</li>
+<li>A follow-up (section 3.4) tested the properties HDC's own advocates claim: interpretability, robustness to messiness, real-time learning, low power, hybrid types and composability. HDC has one structural edge: it learns new classes one after another without forgetting (gradient learners collapse from 0.93 to 0.41). It also factors composite vectors with unknown roles, and decodes every field back out of a stored record. But a plain centroid model on the raw features shares the no-forgetting and noise-robustness properties. A small quantised linear model is more accurate and uses less energy on the classic HDC benchmarks. And a published HDC probe of an LLM turned out to recall memorised pairs rather than read the model.</li>
 <li>The business case therefore rests on operations (privacy-friendly updates, cheap similarity search), not on better predictions. That case is plausible but unproven with buyers.</li>
 </ul>
 <h2>2. What changed in the original repo</h2>
@@ -284,6 +285,54 @@
 <li>A bigger boosting config and node degree changed five datasets by at most 0.9 points, so margins over published numbers are not under-tuning artefacts. T-Social (2.3M training rows) is the exception (+3 and +2 points).</li>
 <li>Differential privacy on the sum-only ridge failed to keep accuracy.</li>
 </ul>
+<h3>3.4 The properties HDC's advocates claim (added 2026-12-04; public data; <code>experiments/phase4/</code>)</h3>
+<table>
+<thead>
+<tr>
+<th>Claim</th>
+<th>Test</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Real-time learning</td>
+<td>One pass, test-then-train, on 4 public streams vs SGD, Hoeffding trees, adaptive random forest</td>
+<td>HDC loses to plain SGD on every stream (isolet 0.884 vs 0.891, electricity 0.769 vs 0.912, covertype 0.778 vs 0.916); wins only on the first 1% of samples (few-shot)</td>
+</tr>
+<tr>
+<td>... without forgetting</td>
+<td>Classes arrive one block at a time, no replay</td>
+<td><strong>HDC keeps 0.887 (isolet) / 0.867 (har); SGD falls to 0.41 / 0.36, random forest to 0.07 / 0.17.</strong> But nearest-class-mean on raw features (no HDC) also keeps 0.86-0.88 / 0.79-0.84</td>
+</tr>
+<tr>
+<td>Robust to messiness</td>
+<td>Language ID with 0-30% of characters corrupted</td>
+<td>HDC 0.954 to 0.843; naive Bayes 0.995 to 0.790. But the same centroid on plain trigram counts goes 0.972 to <strong>0.909</strong>, so the robustness comes from the centroid, not the hypervectors</td>
+</tr>
+<tr>
+<td>Composability</td>
+<td>Resonator factorisation of 3 bound factors, unknown roles</td>
+<td>D=8,000 recovers an 8M-combination product 96.5% of the time with about 1/80 of the work of exhaustive search; tolerates 10% bit noise. Analogy queries without a schema work up to about 10 roles per record at D=10,000</td>
+</tr>
+<tr>
+<td>Interpretable (of another model)</td>
+<td>Hyperdimensional Probe on Llama-3.2-1B, with controls</td>
+<td>Probe recovers the answer 37% of the time, but 52% on word pairs seen in training and <strong>0.1% on unseen pairs</strong>, and equally often whether the LLM was right or wrong: it recalls memorised pairs, it does not read the model's answer</td>
+</tr>
+<tr>
+<td>Low power</td>
+<td>ISOLET / HAR, analytic edge energy per inference</td>
+<td>Binary HDC (D=4,096) 0.90 accuracy at about 910 nJ; int8 logistic regression 0.967 at about 25 nJ. Reading the item memory (f x D bits) dominates</td>
+</tr>
+<tr>
+<td>All at once</td>
+<td>One Adult-census encoding doing classify, retrieve, decode, explain, delete</td>
+<td>Does every job acceptably: decode 100%, exact deletion and attribution built in, retrieval ties exact NN. Wins no job against its specialist (AUC 0.877 vs LightGBM 0.927; 40x the bytes of the raw row)</td>
+</tr>
+</tbody>
+</table>
+<p>Two bugs were found and fixed in my own code during this round: the resonator decode, which had ignored a sign ambiguity, and a tie-break vector shared by all records in the analogy test. Both had made HDC look worse. The CPU energy measurements (RAPL) are logged, but they mostly measure implementation quality, so only the analytic estimate is quoted.</p>
 <h2>4. The business case for hypervectors</h2>
 <p>What a buyer would actually pay for, ranked by how well the evidence supports it:</p>
 <ol>
@@ -332,6 +381,14 @@
 <td>Own implementations only; not the benchmark authors' code; several splits inferred; the plain index methods still panic on a bad id (<code>try_*</code> variants return errors)</td>
 </tr>
 <tr>
+<td>No catastrophic forgetting when classes arrive one at a time (0.89 vs 0.41 for SGD)</td>
+<td>...but a nearest-class-mean model without hypervectors shares it; robustness to corruption likewise comes from the centroid readout</td>
+</tr>
+<tr>
+<td>Resonators factor composites with unknown roles; every field decodes back out of a stored record</td>
+<td>Binary HDC was neither cheaper nor more accurate than an int8 linear model on ISOLET/HAR; the HDC LLM probe recalled memorised pairs (0.1% on unseen pairs)</td>
+</tr>
+<tr>
 <td>Graph context (neighbour averaging) helps every model, so the graph engine is the real asset</td>
 <td>Real-data evidence is thin: AML results are synthetic; no buyer interviews; internal datasets cannot be published</td>
 </tr>
@@ -341,6 +398,7 @@
 <ol>
 <li>Treat hypervectors as an infrastructure feature (compact search, exact deletion/merge), not as a modelling edge, and ship boosting on neighbour-aggregated features where accuracy matters.</li>
 <li>The next evidence worth buying: the same head-to-head on a customer's entity data (the public-data version is in section 3.1 and did not favour sign codes), and a pilot where two institutions share ridge sufficient statistics plus neighbour aggregates.</li>
+<li>Where HDC's structure itself is the product (class-incremental learning without retraining, one memory serving several jobs, factoring composite keys), compare it against a nearest-class-mean model and a small specialist stack before claiming an edge; in every test here the advantage came from the centroid or the bundle, not from accuracy.</li>
 <li>If those do not show a clear operational win, the accuracy results say the hypervector layer should stay an experiment.</li>
 </ol>
 <h2>7. Caveats</h2>

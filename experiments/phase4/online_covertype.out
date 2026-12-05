@@ -1,0 +1,30 @@
+## Prequential (test-then-train), single pass
+dataset | method | best hp | acc all | acc first 1% | acc first 10% | median update us | model bytes
+  covertype | hd_sum | 0.5 | 0.6023 | 0.5760 | 0.6197 | 122 | 1998848
+  covertype | hd_sum | 1.0 | 0.5935 | 0.5480 | 0.5866 | 120 | 1998848
+  covertype | hd_sum | 2.0 | 0.5937 | 0.5440 | 0.5889 | 117 | 1998848
+BEST covertype | hd_sum | 0.5 | 0.6023 | 0.5760 | 0.6197 | 122 | 1998848
+  covertype | hd_bin_sum | 1.0 | 0.5599 | 0.5320 | 0.5933 | 118 | 1998848
+BEST covertype | hd_bin_sum | 1.0 | 0.5599 | 0.5320 | 0.5933 | 118 | 1998848
+  covertype | hd_onlinehd | (0.5, 0.035) | 0.7774 | 0.6860 | 0.7080 | 137 | 1998848
+  covertype | hd_onlinehd | (0.5, 0.2) | 0.7774 | 0.6860 | 0.7080 | 131 | 1998848
+  covertype | hd_onlinehd | (1.0, 0.035) | 0.7782 | 0.6690 | 0.6909 | 125 | 1998848
+  covertype | hd_onlinehd | (1.0, 0.2) | 0.7782 | 0.6690 | 0.6909 | 135 | 1998848
+  covertype | hd_onlinehd | (2.0, 0.035) | 0.7562 | 0.6260 | 0.6556 | 131 | 1998848
+  covertype | hd_onlinehd | (2.0, 0.2) | 0.7562 | 0.6260 | 0.6556 | 128 | 1998848
+BEST covertype | hd_onlinehd | (1.0, 0.035) | 0.7782 | 0.6690 | 0.6909 | 125 | 1998848
+  covertype | sgd_raw | 0.01 | 0.8788 | 0.6850 | 0.7493 | 16 | 3024
+  covertype | sgd_raw | 0.1 | 0.9155 | 0.7660 | 0.7759 | 16 | 3024
+BEST covertype | sgd_raw | 0.1 | 0.9155 | 0.7660 | 0.7759 | 16 | 3024
+  covertype | sgd_hd | (0.5, 0.01) | 0.9222 | 0.7410 | 0.7726 | 129 | 1998848
+  covertype | sgd_hd | (0.5, 0.1) | 0.9175 | 0.7280 | 0.7650 | 147 | 1998848
+  covertype | sgd_hd | (1.0, 0.01) | 0.9238 | 0.6920 | 0.7469 | 142 | 1998848
+  covertype | sgd_hd | (1.0, 0.1) | 0.9196 | 0.6810 | 0.7432 | 153 | 1998848
+  covertype | sgd_hd | (2.0, 0.01) | 0.9211 | 0.6240 | 0.7033 | 133 | 1998848
+  covertype | sgd_hd | (2.0, 0.1) | 0.9160 | 0.6340 | 0.7019 | 141 | 1998848
+BEST covertype | sgd_hd | (1.0, 0.01) | 0.9238 | 0.6920 | 0.7469 | 142 | 1998848
+  covertype | hat | None | 0.8200 | 0.5650 | 0.6145 | 271 | 2947246
+BEST covertype | hat | None | 0.8200 | 0.5650 | 0.6145 | 271 | 2947246
+  covertype | arf | None | 0.9098 | 0.7160 | 0.7748 | 143 | 166211
+BEST covertype | arf | None | 0.9098 | 0.7160 | 0.7748 | 143 | 166211
+BEST covertype | lgbm_retrain x10 | - | 0.7578 | 0.1890 | 0.1583 | 679 (amortised fit) | -

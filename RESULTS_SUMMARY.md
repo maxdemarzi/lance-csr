@@ -42,3 +42,14 @@ No hypervector-specific accuracy or explainability advantage over a plain MLP, t
 1. `SCOREBOARD.md` for current numbers.
 2. `HYPERVECTOR_PLAN.md`, the "FINAL STATUS" sections, then the dated entries from 2026-11-30 onward.
 3. `experiments/phase3/` for scripts; each has a docstring with its protocol and a matching `.out` file (the `.out` files are git-ignored).
+
+## Follow-up 2026-12-04: the properties HDC's advocates claim (public data, `experiments/phase4/`)
+
+| Claim | What held up | What did not |
+|---|---|---|
+| Real-time learning | No forgetting when classes arrive one at a time (isolet 0.887 vs SGD 0.413) | Loses to plain SGD on every one-pass stream; a nearest-class-mean model without HDC also does not forget |
+| Robust to messiness | Language ID degrades gracefully (0.954 to 0.843 at 30% corrupted characters) | A centroid on plain trigram counts degrades less (0.972 to 0.909) |
+| Composability | Resonators factor 3 bound factors from 8M combinations (D=8,000, 96.5%); schema-free analogy up to about 10 roles | Capacity drops sharply past that |
+| Interpretable (probing an LLM) | | The Hyperdimensional Probe recalls memorised pairs: 0.525 on seen pairs, 0.001 on unseen pairs, independent of the LLM's own correctness |
+| Low power | | int8 logistic regression is more accurate (0.967 vs 0.903) and about 35x cheaper per inference (analytic) than binary HDC on ISOLET |
+| All at once | One encoding classifies, retrieves, decodes (100%), explains and deletes exactly | Best at none: AUC 0.877 vs LightGBM 0.927 |

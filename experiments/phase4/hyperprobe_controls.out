@@ -1,0 +1,14 @@
+usable docs: train 296067, test 46522; using 60000 / 5000; codebook 2996
+seen pairs among test docs: 0.702; lookup baseline P@1 0.323 (seen 0.460, unseen 0.000)
+
+LLM | probe | P@1 all | P@5 all | P@1 LLM right | P@1 LLM wrong | P@1 seen pair | P@1 unseen pair | LLM top-1 acc | sign acc (full doc) | epochs
+[transformers] `torch_dtype` is deprecated! Use `dtype` instead!
+Loading weights:   0%|          | 0/146 [00:00<?, ?it/s]Loading weights: 100%|##########| 146/146 [00:00<00:00, 2042.74it/s]
+trained | VSA probe | 0.369 | 0.398 | 0.382 | 0.362 | 0.525 | 0.001 | 0.341 | 0.789 | 40
+trained | plain softmax probe | 0.000 | nan | 0.000 | 0.000 | 0.000 | 0.000 | 0.341 | nan | 35
+[transformers] `torch_dtype` is deprecated! Use `dtype` instead!
+random-init | VSA probe | 0.003 | 0.008 | n/a | 0.003 | 0.004 | 0.001 | 0.000 | 0.741 | 10
+random-init | plain softmax probe | 0.000 | nan | n/a | 0.000 | 0.000 | 0.000 | 0.000 | nan | 40
+
+reference sign accuracy: random signs 0.500; constant -1 0.750
+elapsed 1115 s

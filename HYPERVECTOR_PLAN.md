@@ -1872,3 +1872,67 @@ Same public data as `ann_public_hnsw.py` (ogbn-arxiv, 169,343 x 128, 500 queries
 - **Memory advantage mostly disappears.** The re-rank needs the 512 B float vectors, so 1024-bit index (256 B) + floats = 768 B, the same as float HNSW's 768 B.
 - **My guess was wrong:** I expected a learned rotation to help. PCA-whitening followed by random projection or ITQ was much WORSE (512 bits + re-rank 500: 0.851 vs 0.995; ITQ at 128 bits: 0.73 vs about 0.9 for plain sign codes), since whitening distorts cosine. ITQ on non-whitened, rotation-only data was not tried, so "learned rotation" is untested, not refuted.
 - Net: sign codes can match HNSW's accuracy, but not at HNSW's speed or memory on this data. One dataset, one run, FAISS indexes.
+
+## 2026-12-04: the HDC Labs claims we had not tested (`experiments/phase4/`; all public data except where stated)
+
+Context: HDC Labs (the upstream lance-csr authors) describe HDC as "highly interpretable, robust to noise/messiness, real-time learning, low power, hybrid data types, and composability". Earlier phases covered hybrid types and some of the rest. Four gaps were left: low power (never measured), interpretability of *another* model (their Hyperdimensional Probe review), composability of unknown structure, and real-time learning against real online learners. A fifth test asks for all properties at once.
+
+### Real-time learning vs online learners (`online_learning.py`, `online_*.out`, `online_incremental*.out`)
+Prequential (test-then-train), one pass, online standardisation, best of a small grid per method; isolet and har mean of 3 shuffles, electricity and covertype (first 100k rows) in time order. Accuracy over the whole stream / first 1% / first 10%:
+
+| Stream | HDC class sums | OnlineHD | SGD softmax, raw | SGD on HDC features | Hoeffding adaptive tree | Adaptive random forest |
+|---|---|---|---|---|---|---|
+| isolet | 0.865 / 0.351 / 0.712 | 0.884 / 0.346 / 0.710 | **0.891** / 0.299 / 0.696 | 0.877 / 0.355 / 0.699 | 0.821 | 0.673 |
+| har | 0.824 / **0.650** / 0.793 | 0.871 / 0.631 / **0.827** | **0.927** / 0.572 / 0.816 | 0.914 | 0.771 | 0.750 |
+| electricity (drift) | 0.727 | 0.769 | 0.912 | **0.916** | 0.828 | 0.890 |
+| covertype | 0.602 | 0.778 | 0.916 | **0.924** | 0.820 | 0.910 |
+
+Update cost: SGD on raw features 14-38 us per sample, HDC 70-2,400 us (the 4,096-wide random encoder dominates; numpy, one thread). LightGBM refitted at 10 checkpoints was worse than every online learner on these streams (cold start). Reading: HDC prototype learners lose to plain SGD on every stream, by 2-20 points; their only edge is in the first 1% of har/isolet (+4 to +8 points), the same few-shot effect seen before.
+
+Class-incremental, no replay (classes arrive in blocks; isolet 2 per block, har 1; held-out 30% test; 3 seeds), final test accuracy over all classes:
+
+| Data | HDC sums | OnlineHD | SGD raw | SGD on HDC feats | HAT | ARF | Nearest class mean, raw (control) |
+|---|---|---|---|---|---|---|---|
+| isolet | 0.887 (= joint) | **0.899** (joint 0.907) | 0.413 (joint 0.929) | 0.501 | 0.849 | 0.072 | 0.864-0.881 |
+| har | 0.822 (= joint) | **0.867** (joint 0.873) | 0.359 (joint 0.960) | 0.393 | 0.572 | 0.166 | 0.792-0.842 |
+
+Reading: this is a real structural advantage over gradient learners and streaming trees, which forget catastrophically without replay. But it belongs to the centroid model class: a nearest-class-mean model on the raw features, with no hypervectors, also cannot forget and is within 0-2.5 points. When the class order is shuffled, SGD is 3-9 points better than any HDC learner.
+
+### Composability of unknown structure (`composability.py`, `resonator_ols.py`, `composability_*.out`, `resonator_ols.out`)
+- Resonator factorisation (F = 3 factors, M codewords each, bipolar MAP, 200 trials, GPU). Two bugs were fixed before these numbers: decoding must use |similarity| because (-x1)(-x2)x3 = s, and part B first used a tie-break vector shared by all records, which cancels in A*B. After the fixes, a converged resonator was always right (outer-product and OLS weights alike), and failures were non-convergence. All-factor accuracy, noiseless / 10% / 25% bits flipped: D=1,000, M=50 (125k combinations): 0.995 / 0.94 / 0.44; D=2,000, M=100 (1M): 0.93 / 0.66 / 0.08; D=4,000, M=100: 1.00 / 0.985 / 0.60; D=8,000, M=200 (8M): 0.965 / 0.805 / 0.11, at about 100,000 codebook dot products against 8,000,000 for exhaustive search. OLS weights did not beat outer-product weights here. Caveat: for 3 factors without noise, a hash-based meet-in-the-middle search needs only M^2 = 40,000 lookups, so the resonator's advantage is for more factors or noisy inputs.
+- Analogy without a schema ("dollar of Mexico", answer = cleanup(A*B*a), 200 records, 2,000 queries): 100% up to 5 roles per record at D >= 4,000; at D = 10,000, 0.994 at 10 roles, 0.30 at 20 and 0.02 at 40. Half-overlapping role sets behave the same. Capacity falls fast because A*B has R^2 cross terms. A symbolic table answers exactly when the schemas are aligned; HDC needs no alignment but works only for small records.
+- Sequences on a real task: language ID, 20 languages (papluca/language-identification, 70k train / 10k test), character trigrams. Accuracy with test characters replaced at rate p = 0 / 0.1 / 0.2 / 0.3: HDC D=10,000 0.954 / 0.935 / 0.898 / 0.843; D=1,000 0.913 / 0.871 / 0.788 / 0.679; trigram naive Bayes 0.995 / 0.992 / 0.962 / 0.790; trigram logistic 0.987 / 0.963 / 0.884 / 0.703; **trigram centroid without hypervectors 0.972 / 0.961 / 0.941 / 0.909**. Reading: HDC's robustness to corruption is real but comes from the centroid readout; the same centroid on exact trigram counts beats HDC at every noise level (HDC is a lossy sketch of those counts).
+
+### Interpretability of another model: the Hyperdimensional Probe (`hyperprobe_controls.py`, `hyperprobe_controls.out`)
+Small reproduction of Bronzini et al. (TMLR 2026; code and CC BY-NC-SA data read from a local clone, not copied here) on Llama-3.2-1B-Instruct: their analogy docs, their k-means layer pooling, their probe architecture and loss, D = 4,096, 60,000 training docs, 5,000 test docs. One fixed decoding query (unbind C, look up D), where the authors search several combinations.
+
+| LLM | Probe | P@1 | P@1 when LLM right / wrong | P@1 seen / unseen pair | Sign accuracy |
+|---|---|---|---|---|---|
+| trained | VSA probe | 0.369 (P@5 0.398) | 0.382 / 0.362 | 0.525 / **0.001** | 0.789 |
+| random-init | VSA probe | 0.003 | n/a / 0.003 | 0.004 / 0.001 | 0.741 |
+| none | most frequent partner of C in training docs | 0.323 | | 0.460 / 0.000 | |
+
+LLM's own top-1 accuracy: 0.341. Sign-accuracy references: random 0.500, constant -1 0.750 (torchhd sets ties to -1). 70% of test docs reuse a pair seen in training. Reading: the probe's hits do not depend on whether the LLM got the answer right, and on pairs not seen in training it gets 0.1%. It recalls memorised pairs, cued by the context words that the trained LLM's state encodes (the random-init control shows it needs that encoding). This supports the open question in the HDC Labs review: the probe extracts the input words, not the model's answer. A plain softmax probe trained the same way (full doc, output D) scores 0 on the partial doc, so the train/test shift is severe for any probe trained this way. Caveats: one small model, a 60k subsample (the probe hit the 40-epoch cap; sign accuracy 0.789 against the 0.927 reported in the review), one decoding query.
+
+### Low power (`low_power.py`, `low_power.out`)
+ISOLET and UCI-HAR, 80/20 split. Binary ID-level HDC (XOR + popcount, integer-only, 10 retraining passes) vs logistic regression, a 128-unit MLP (float and int8) and LightGBM. Test accuracy / analytic energy per inference on an edge accelerator (Horowitz 45 nm costs; HDC bit ops counted at 0.01 pJ; SRAM 1.25 pJ per byte):
+
+| Model | ISOLET acc | ISOLET nJ | HAR acc | HAR nJ |
+|---|---|---|---|---|
+| HDC ID-level, D=1,024 | 0.690 | 228 | 0.721 | 204 |
+| HDC ID-level, D=4,096 | 0.903 | 910 | 0.870 | 815 |
+| HDC ID-level, D=10,000 | 0.910 | 2,222 | 0.910 | 1,990 |
+| logistic, int8 | **0.967** | **25** | 0.979 | **5** |
+| MLP 128, int8 | 0.944 | 128 | 0.973 | 113 |
+| LightGBM 200 trees | 0.965 | 263 | **0.993** | 61 |
+
+Measured CPU energy (RAPL through the Windows Energy Meter counters, picowatt-hours) is in `low_power.out` but mostly reflects implementation quality: my HDC encoder is a per-record numpy loop (2.6-7 ms per inference), int8 numpy matmul has no BLAS path, and the machine drew 65 W at "idle" (other load). By that measure float logistic regression used 10-43 uJ per inference and HDC 12,000-130,000. Reading: on these classic HDC benchmarks, binary HDC is neither more accurate nor cheaper than a quantised linear model. ID-level encoding must read f x D bits of item memory per inference (316 KB for ISOLET at D=4,096), which costs more than a 617 x 26 int8 weight matrix. HDC's energy case needs hardware where that memory traffic is free (in-memory or near-memory computing) or tasks where the alternative is a large network; neither was tested here.
+
+### All at once (`bundle_test.py`, `bundle_test.out`)
+One D = 10,000 encoding of UCI Adult (6 numeric + 8 categorical fields, 70/30 split) does every job; corrupted inputs replace k of 14 fields (half of the categorical ones become unseen typos).
+- J1 classify income, AUC clean / 2 / 4 fields corrupted: HDC sums 0.845 / 0.820 / 0.805; OnlineHD 0.877 / 0.860 / 0.843; logistic 0.902 / 0.869 / 0.831; **LightGBM 0.927 / 0.892 / 0.861**. HDC's gap shrinks under corruption, and OnlineHD passes logistic at 4 fields, but LightGBM stays ahead.
+- J2 find the stored record from a corrupted copy (10,000 stored, recall@1), k = 0 / 2 / 4 / 6: HDC Hamming 0.965 / 0.697 / 0.415 / 0.172; exact NN on raw 0.9995 / 0.711 / 0.430 / 0.168. A tie, at 1,250 B per record against about 32 B for the raw row.
+- J3 decode every field from the stored 1,250-byte vector alone: 100% for all 14 fields (numeric within one of 32 levels). The raw row is also exact.
+- J4 explanations: removing the top-2 attributed fields drops HDC's margin by 0.75 of its mean size (random 2 fields: 0.15). That fidelity is exact by construction: removing a field removes exactly its term. LightGBM + TreeSHAP: 0.33 vs -0.05 (missing-value routing is not the same as removing a SHAP term).
+- J5 add or delete one record: HDC class sums, one vector add or subtract (exact); LightGBM, a 2.9 s refit.
+Reading: one HDC memory does every job acceptably, and where its jobs are exact (decode, delete, additive explanation) that is built in. It wins none of the tasks a specialist can do: about 5 AUC points behind boosting, tied with raw nearest neighbour while using 40x more bytes per record. The case for HDC is one structure that can do many jobs, not better results on any one of them.

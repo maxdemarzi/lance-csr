@@ -1,0 +1,4 @@
+control: nearest class mean on raw standardised features (order-independent, so incremental = joint); 3 seeds, same 70/30 splits
+dataset | NCM cosine test acc | NCM Euclidean test acc | Gaussian NB-style (per-class mean + shared diag var)
+isolet | 0.8641 | 0.8689 | 0.8812
+har | 0.8416 | 0.7964 | 0.7921
