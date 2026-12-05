@@ -4,6 +4,9 @@ Datasets (each: a query side and a reference side; ground truth = published matc
   abt-buy, amazon-google, dblp-acm, dblp-scholar   Leipzig benchmarks (CC BY 4.0), one query per left record that has a match
   synthetic-1m                                     1,000,000 Faker (en_US, seed 0) people; 10,000 queries = corrupted copies
   synthetic-1m-heavy                               the same references and query sources, with every field of every query corrupted
+  multiscript-1m                                   the same 1M Faker population with Wikidata people (English label) placed in random
+                                                   slots; queries give the native-script label romanized by unidecode, plus date of
+                                                   birth and gender each blank half the time, every other field blank
 
 Fields: strings -> character trigrams of the normalised value (lower case, alphanumerics, single spaces, padded with spaces);
 numbers (year, price) -> one of 32 levels (quantiles of the reference side); categorical (state, gender) -> exact value.
@@ -153,7 +156,7 @@ def heavy_corrupt(Q, j, r, states):
             Q[f][j] = ""
 
 
-def synthetic(n=1_000_000, nq=10_000, heavy=False):
+def population(n):
     from faker import Faker
 
     fk = Faker("en_US")
@@ -172,6 +175,55 @@ def synthetic(n=1_000_000, nq=10_000, heavy=False):
         cols["phone"].append(re.sub(r"\D", "", fk.phone_number())[-10:])
         cols["gender"].append(g)
     print(f"generated {n} people in {time.time() - t0:.0f} s", flush=True)
+    return cols
+
+
+LATIN = re.compile(r"^[A-Za-z][A-Za-z .'-]*$")
+
+
+def native_ok(s):
+    letters = [c for c in s if c.isalpha()]
+    return (len(letters) >= 2 and sum(not c.isascii() for c in letters) >= 0.8 * len(letters)
+            and not re.search(r"[0-9()\[\],]", s))
+
+
+def multiscript(n=1_000_000, per_lang=1000):
+    from unidecode import unidecode
+
+    W = pd.read_csv(os.path.join(HERE, "data", "er_src", "wikidata_names.tsv"), sep="\t", dtype=str, keep_default_na=False, quoting=3)
+    W = W[W["en"].map(lambda s: bool(LATIN.match(s)) and 2 <= len(s.split()) <= 4) & W["native"].map(native_ok)]
+    W = W.assign(key=W["en"].str.lower()).drop_duplicates("key", keep=False)  # names shared by two people are ambiguous: dropped
+    print("usable name pairs per language:", W.groupby("lang").size().to_dict(), flush=True)
+    cols = population(n)
+    r = np.random.default_rng(2)
+    slots = r.choice(n, len(W), replace=False)
+    for k, (en, slot) in enumerate(zip(W["en"], slots)):
+        parts = en.split()
+        cols["first"][slot], cols["last"][slot] = " ".join(parts[:-1]), parts[-1]
+    R = {"name": [f"{a} {b}" for a, b in zip(cols["first"], cols["last"])]}
+    for f in ("street", "city", "state", "zip", "dob", "phone", "gender"):
+        R[f] = cols[f]
+    W = W.assign(slot=slots).reset_index(drop=True)
+    pick = np.concatenate([r.permutation(np.flatnonzero(W["lang"].values == l))[:per_lang] for l in sorted(W["lang"].unique())])
+    pick = r.permutation(pick)  # languages mixed, so any prefix of the queries covers all of them
+    Q = {f: [""] * len(pick) for f in R}
+    native, lang = [], []
+    for j, w in enumerate(pick):
+        slot = int(W["slot"][w])
+        Q["name"][j] = unidecode(W["native"][w])
+        if r.random() < 0.5:
+            Q["dob"][j] = R["dob"][slot]
+        if r.random() < 0.5:
+            Q["gender"][j] = R["gender"][slot]
+        native.append(W["native"][w])
+        lang.append(W["lang"][w])
+    schema = {"name": "str", "street": "str", "city": "str", "state": "cat", "zip": "str", "dob": "str", "phone": "str", "gender": "cat"}
+    truth = [[int(W["slot"][w])] for w in pick]
+    return Q, R, schema, truth, {"native": native, "lang": lang}
+
+
+def synthetic(n=1_000_000, nq=10_000, heavy=False):
+    cols = population(n)
     r = np.random.default_rng(1)
     qsrc = r.choice(n, nq, replace=False)
     Q = {k: [v[i] for i in qsrc] for k, v in cols.items()}
@@ -234,7 +286,10 @@ def trigram_matrix(values, vocab, grow):
 
 def build(name):
     t0 = time.time()
-    if name.startswith("synthetic-1m"):
+    extra = None
+    if name == "multiscript-1m":
+        Qf, Rf, schema, truth, extra = multiscript()
+    elif name.startswith("synthetic-1m"):
         Qf, Rf, schema, truth = synthetic(heavy=name.endswith("heavy"))
     else:
         Qf, Rf, schema, truth = load_leipzig(name)
@@ -244,6 +299,8 @@ def build(name):
     rng = np.random.default_rng(7)
     fields = list(schema)
     np.save(os.path.join(out, "truth.npy"), np.array([np.array(t + [-1] * (60 - len(t)))[:60] for t in truth]))
+    if extra:
+        np.save(os.path.join(out, "lang_q.npy"), np.array(extra["lang"]))
     vocab = {}
     tf = {}
     for f in fields:
@@ -337,6 +394,22 @@ def build(name):
                 E[a:b] = torch.nn.functional.normalize(o.float(), dim=1).cpu().numpy()
         np.save(os.path.join(out, f"dense_{side}.npy"), E)
     print(f"  dense done ({time.time() - t0:.0f} s)", flush=True)
+    if extra:  # multilingual model, query side reads the native-script name (no romanization)
+        tok = AutoTokenizer.from_pretrained("intfloat/multilingual-e5-small")
+        model = AutoModel.from_pretrained("intfloat/multilingual-e5-small").to(dev).half().eval()
+        Qn = dict(Qf, name=extra["native"])
+        for side, F, n in (("q", Qn, nq), ("r", Rf, nr)):
+            E = np.empty((n, 384), dtype=np.float16)
+            with torch.no_grad():
+                for a in range(0, n, 512):
+                    b = min(n, a + 512)
+                    texts = ["query: " + "; ".join(f"{f}: {F[f][i]}" for f in fields if str(F[f][i]).strip()) for i in range(a, b)]
+                    enc = tok(texts, padding=True, truncation=True, max_length=128, return_tensors="pt").to(dev)
+                    h = model(**enc).last_hidden_state.float()
+                    m = enc["attention_mask"][..., None].float()
+                    E[a:b] = torch.nn.functional.normalize((h * m).sum(1) / m.sum(1), dim=1).cpu().numpy()
+            np.save(os.path.join(out, f"dense_ml_{side}.npy"), E)
+        print(f"  multilingual dense done ({time.time() - t0:.0f} s)", flush=True)
 
     # word tokens for blocking (all fields)
     tv = {}

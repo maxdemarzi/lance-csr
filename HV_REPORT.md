@@ -145,6 +145,7 @@ With 20k+ references, Lance was tested both by brute force and with an IVF_FLAT 
 | 1M person records, recall@1 brute force (ms) | 1.000 (121) | 1.000 (2,283) | 1.000 (367) | 0.998 (899) | **0.998 (5)** |
 | 1M, recall@1 with IVF at 5% / 20% probed (ms) | | 0.935 / 0.979 (50 / 167) | 0.917 / 0.969 (6 / 10) | 0.944 / 0.971 (17 / 47) | |
 | 1M, every field corrupted: found after re-ranking, brute force / IVF at 20% probed | 0.982 | 0.956 / 0.687 | 0.954 / 0.674 | 0.416 / 0.339 | 0.501 (words); **0.994 (character trigrams, 19 ms)** |
+| 1M, names in 11 other scripts (Wikidata), found after re-ranking, brute force / IVF at 20% probed | **0.569** | 0.530 / 0.230 | 0.534 / 0.209 | 0.322 / 0.278 (multilingual model on the native script: 0.454 / 0.271) | 0.215 (words); 0.482 (character trigrams, 10 ms) |
 | Bytes per record in the index | 0 | 2,048 (float16) | 512 | 768 | 100-250 (words), 561 (trigrams) |
 
 What this shows:
@@ -163,11 +164,14 @@ What this shows:
   - blocking on character trigrams (the standard typo-tolerant variant) keeps 0.994 at 19 ms per query and 561 B per record, beating the exact scan itself (0.982).
 
   Its threshold for dropping common trigrams was tuned on these queries; at the untuned setting (blocks above 1% of records dropped) it keeps 0.749 at 6 ms, still above every indexed HDC setting.
+- **Names in other scripts defeat every method, because the problem is romanization.** Queries gave real people's names from Wikidata in their native script, romanized by a generic library. Everything does well on Greek and Russian. Everything does poorly on Arabic, Persian and Hebrew, where the library drops the vowels ("Youssef Fares" becomes "ywsf frs"), and on Japanese, where kanji are read as Chinese. Exhaustive HDC roughly ties the exact scan (0.530 vs 0.569) and is a few points above trigram blocking (0.482), but it collapses behind an index (0.23), and exhaustive search costs seconds per query against 10 ms. A multilingual embedding model reading the native script helps on Arabic, Persian and Hebrew but fails on Chinese, Korean and Thai. The fix is a name-aware romanizer per script, not a different vector encoding.
 - **Sign codes depend on the data.** They lose 25-30 points against raw sums on product text but nothing on bibliographic or person records. At 1M, sign-4096 behind IVF is the best indexed HDC result (0.969 at 10 ms and 512 B), still behind blocking.
 
 Caveats:
 - Names written in other scripts, nicknames and mostly numeric records were not tested.
 - The heavy-corruption run shared the machine with other jobs, so its latencies are inflated; recall is unaffected.
+- Brute-force latencies are mostly Lance's float16 scan path. Profiling with stax showed it reads float16 values one word at a time and re-reads the table on every query, about 3x slower than an in-memory scan. Even at memory speed, raw-sum HDC over 1M records would take about 0.7 s per query.
+- The multi-script brute-force rows use 500 queries, so differences of a few points there are within noise.
 - Lance ran single-threaded on the three small sets and multi-threaded on the two large ones, so compare latencies only within a set.
 - Only IVF_FLAT was tested; no HNSW for HDC vectors.
 - One synthetic seed.
@@ -183,7 +187,8 @@ What a buyer would actually pay for, ranked by how well the evidence supports it
      - A plain token-blocking index with field-match re-ranking finds as many true matches or more on structured records, at least 2x faster than indexed HDC, in 100-250 B per record against 512-2,048 B.
      - On product text, a small embedding model is better than the field-match score that HDC approximates.
    - Heavy corruption of every field did not revive it: word blocking and embeddings broke down, but trigram blocking kept 0.994 against exhaustive HDC's 0.956.
-   - What could still revive it: names in several scripts, mostly numeric records, or a vector index that suits HDC better than IVF_FLAT. None was tested.
+   - Names in other scripts did not revive it either: the limit there is romanization, and HDC inherits it.
+   - What could still revive it: mostly numeric records, or a vector index that suits HDC better than IVF_FLAT. Neither was tested.
 2. **Compact similarity search where memory per vector is the binding constraint.** 512-bit sign codes behind an index match float HNSW's latency with a 12x smaller index, at about 5 points lower overlap. Sign codes beat PQ at equal bytes in three internal-data vector families, but not on a public 128-dimensional set, and 128-bit codes do not hold up (section 3.1). A niche, not a headline.
 3. **Models that can forget and merge exactly.** Because the sum-only ridge keeps only sums, removing a customer's rows is a subtraction (6 s versus 131 s retraining at 1%). Banks can contribute statistics instead of rows, and streaming updates are exact. This matters for data-deletion obligations and multi-bank collaboration. Evidence: mechanism verified; synthetic federation shows a gain for small banks. Gaps: the mechanism is already published (classical ridge on sufficient statistics), differential privacy on it failed, boosting can also be federated by score averaging at a small loss, and no real bank data was tested.
 4. **Adding classes without retraining or forgetting** (new fraud typologies, new product categories). HDC keeps 0.89 when classes arrive one at a time, where SGD drops to 0.41. But a nearest-class-mean model without hypervectors keeps 0.86-0.88, so this is a convenient property of the same memory, not a moat.
@@ -221,7 +226,7 @@ Open items that need outside input: a buyer's own matching data, especially wher
 ## 6. Recommendation
 
 1. Keep the hypervector layer an experiment. The entity-resolution head-to-head (section 3.5) found no clear win in recall per byte or latency, the condition set before the test for keeping it experimental. For record matching in lance-csr, ship blocking plus a field-match score on structured records (word tokens for clean data, character trigrams where typos are common), and a small embedding model on text.
-2. Revisit hypervectors for matching only with evidence that trigram blocking fails, for example a buyer's data with names in several scripts or mostly numeric records. Test there against the same baselines, including trigram blocking, before building anything.
+2. Revisit hypervectors for matching only with evidence that trigram blocking fails, for example a buyer's mostly numeric records. Test there against the same baselines, including trigram blocking, before building anything. For names in other scripts, invest in name-aware romanization per script; that limits every method tested.
 3. Keep the federation and deletion pilot (two institutions sharing ridge sufficient statistics plus neighbour aggregates) as the remaining track. Where accuracy matters, ship boosting on neighbour-aggregated features.
 4. Before claiming any HDC property, run the control without hypervectors: a centroid on raw features, a field-match score, node count, or a small linear model. In every test here, that control explained most or all of HDC's apparent advantage.
 

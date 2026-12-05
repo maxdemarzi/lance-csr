@@ -7,6 +7,7 @@ Candidate generators (top 100 per query):
   hdc-raw-D         HDC raw-sum records in Lance (cosine): brute force, plus IVF_FLAT at nprobes 5% and 20% at 20k+ references; D = 1024, 4096
   hdc-sign-D        sign bits of the same records in Lance (Hamming), same settings
   dense-bge         bge-small-en-v1.5 embeddings in a Lance vector index (cosine)
+  dense-ml          multilingual-e5-small (multiscript set only): queries embedded from the native-script name, no romanization
   qgram blocking    the same, with character trigrams of all string fields as the tokens (the standard typo-tolerant variant)
   blocking          schema-agnostic token blocking: word tokens of all fields, blocks larger than max(100, 1% of references) purged,
                     candidates ranked by the sum over shared tokens of 1 / log2(1 + block size) (weighted common blocks)
@@ -124,7 +125,7 @@ def qgram_matrices(data):
     return (Q > 0).astype(np.float32).tocsr(), (R > 0).astype(np.float32).tocsc()
 
 
-def blocking_generator(data, qgram=False):
+def blocking_generator(data, qgram=False, frac=0.01):
     t0 = time.perf_counter()
     if qgram:
         Tq, Tr = qgram_matrices(data)
@@ -132,7 +133,7 @@ def blocking_generator(data, qgram=False):
         Tr = sp.load_npz(data.p("tok_r.npz")).tocsc()
         Tq = sp.load_npz(data.p("tok_q.npz")).tocsr()
     size = np.asarray(Tr.sum(0)).ravel()
-    maxb = max(100, int(0.01 * data.nr))
+    maxb = max(100, int(frac * data.nr))
     w = np.where((size > 0) & (size <= maxb), 1.0 / np.log2(1 + size + 1e-9), 0.0).astype(np.float32)
     W = (Tr @ sp.diags(w)).T.tocsr()  # tokens x references, weighted
     build = time.perf_counter() - t0
@@ -149,9 +150,13 @@ def blocking_generator(data, qgram=False):
     return query, build, f"purge blocks > {maxb}", Tr.nnz * 8 / data.nr
 
 
+BREAKDOWN = []  # (row label, query ids, per-query hit after re-rank), for the per-language table
+
+
 def evaluate(data, label, query, qset, n_timed):
     r1 = r10 = r100 = rr1 = 0
     lat = []
+    hits = np.zeros(len(qset), dtype=bool)
     for j, i in enumerate(qset):
         t0 = time.perf_counter()
         c = query(i)
@@ -168,6 +173,8 @@ def evaluate(data, label, query, qset, n_timed):
         r10 += any(int(x) in tr for x in c[:10])
         r100 += any(int(x) in tr for x in c[:K])
         rr1 += best in tr
+        hits[j] = best in tr
+    BREAKDOWN.append((label, np.asarray(qset), hits))
     n = len(qset)
     return r1 / n, r10 / n, r100 / n, rr1 / n, 1000 * float(np.median(lat))
 
@@ -185,6 +192,7 @@ def main():
     qs_exact = qset if data.nr <= 100_000 else qset[:1000]
     hits1 = hits10 = 0
     lat = []
+    ex_hits = []
     for a in range(0, len(qs_exact), 50):
         chunk = qs_exact[a : a + 50]
         t0 = time.perf_counter()
@@ -193,7 +201,9 @@ def main():
         lat.append((time.perf_counter() - t0) / len(chunk))
         for k, i in enumerate(chunk):
             hits1 += int(top[k, 0]) in data.truth[i]
+            ex_hits.append(int(top[k, 0]) in data.truth[i])
             hits10 += any(int(x) in data.truth[i] for x in top[k])
+    BREAKDOWN.append(("exact-scan", np.asarray(qs_exact), np.array(ex_hits)))
     n = len(qs_exact)
     print(f"exact-scan (field-match ceiling, {n} queries) | full scan | {hits1 / n:.4f} | {hits10 / n:.4f} | - | {hits1 / n:.4f} | {1000 * np.median(lat):.1f} (batched 50) | 0 | 0", flush=True)
 
@@ -205,7 +215,7 @@ def main():
     def run(label, settings, nbytes):
         for how, q, b in settings:
             qs = qs_brute if how == "brute force" else qset
-            r = evaluate(data, label, q, qs, n_timed)
+            r = evaluate(data, f"{label}, {how}", q, qs, n_timed)
             print(f"{label} (Lance) | {how} ({len(qs)} q) | {r[0]:.4f} | {r[1]:.4f} | {r[2]:.4f} | {r[3]:.4f} | {r[4]:.1f} | {b:.0f} | {nbytes}", flush=True)
 
     for D in (() if only_blocking else (1024, 4096)):
@@ -221,10 +231,26 @@ def main():
         Rv = np.load(data.p("dense_r.npy"))
         Qv = np.load(data.p("dense_q.npy")).astype(np.float32)
         run("dense-bge", lance_generator(data, "dense", Rv, Qv, "float", "cosine"), "768 (float16)")
-    for label, qg in (("token blocking", False), ("trigram (q-gram) blocking", True)):
-        q, b, how, nb = blocking_generator(data, qg)
-        r = evaluate(data, label, q, qset, n_timed)
+        if os.path.exists(data.p("dense_ml_r.npy")):  # multilingual model; queries read the native-script name
+            Rv = np.load(data.p("dense_ml_r.npy"))
+            Qv = np.load(data.p("dense_ml_q.npy")).astype(np.float32)
+            run("dense-multilingual-e5 (native script)", lance_generator(data, "dense_ml", Rv, Qv, "float", "cosine"), "768 (float16)")
+    for label, qg, frac in (("token blocking", False, 0.01), ("trigram (q-gram) blocking", True, 0.01), ("trigram (q-gram) blocking", True, 0.03)):
+        q, b, how, nb = blocking_generator(data, qg, frac)
+        r = evaluate(data, f"{label}, {how}", q, qset, n_timed)
         print(f"{label} | {how} | {r[0]:.4f} | {r[1]:.4f} | {r[2]:.4f} | {r[3]:.4f} | {r[4]:.1f} | {b:.0f} | {nb:.0f} (inverted index)", flush=True)
+
+    if os.path.exists(data.p("lang_q.npy")):  # found after re-ranking, per query language
+        lang = np.load(data.p("lang_q.npy"))
+        langs = sorted(set(lang))
+        print("# per language: found after re-ranking (query count in brackets per row)")
+        print("method | " + " | ".join(langs))
+        for label, qs, hits in BREAKDOWN:
+            cells = []
+            for l in langs:
+                m = lang[qs] == l
+                cells.append(f"{hits[m].mean():.3f} ({m.sum()})" if m.any() else "-")
+            print(f"{label} | " + " | ".join(cells), flush=True)
 
 
 if __name__ == "__main__":

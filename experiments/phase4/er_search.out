@@ -94,3 +94,46 @@ trigram (q-gram) blocking | purge blocks > 10000 | 0.8710 | 0.9340 | 0.9705 | 0.
 qgram purge > 10000: r@1 0.4600 cand@100 0.7495 reranked 0.7490 5.5 ms
 qgram purge > 30000: r@1 0.9820 cand@100 0.9960 reranked 0.9940 19.3 ms
 qgram purge > 100000: r@1 0.9985 cand@100 0.9995 reranked 0.9965 51.4 ms
+# multiscript-1m: Wikidata names (11 languages), queries = native-script name romanized by unidecode + dob/gender each blank half the time
+# multiscript-1m: 11000 queries, 1000000 references; re-ranking data about 578 B per record (trigram vectors)
+generator | index | recall@1 | recall@10 | cand recall@100 | recall@1 after re-rank | median ms/query | build s | index B/record
+exact-scan (field-match ceiling, 1000 queries) | full scan | 0.5690 | 0.6770 | - | 0.5690 | 96.6 (batched 50) | 0 | 0
+hdc-raw-1024 (Lance) | brute force (500 q) | 0.3060 | 0.4760 | 0.6560 | 0.5300 | 3997.2 | 7 | 1024 (int8; stored float16 2048)
+hdc-raw-1024 (Lance) | IVF_FLAT 1000 partitions, nprobes 50 (2000 q) | 0.0665 | 0.0950 | 0.1050 | 0.0895 | 78.6 | 228 | 1024 (int8; stored float16 2048)
+hdc-raw-1024 (Lance) | IVF_FLAT 1000 partitions, nprobes 200 (2000 q) | 0.1525 | 0.2320 | 0.2825 | 0.2295 | 269.8 | 228 | 1024 (int8; stored float16 2048)
+hdc-sign-1024 (Lance) | brute force (500 q) | 0.2060 | 0.2880 | 0.3960 | 0.3700 | 162.4 | 0 | 128
+hdc-sign-1024 (Lance) | IVF_FLAT 1000 partitions, nprobes 50 (2000 q) | 0.0190 | 0.0250 | 0.0285 | 0.0265 | 9.3 | 19 | 128
+hdc-sign-1024 (Lance) | IVF_FLAT 1000 partitions, nprobes 200 (2000 q) | 0.0700 | 0.1020 | 0.1325 | 0.1230 | 8.9 | 19 | 128
+hdc-sign-4096 (Lance) | brute force (500 q) | 0.3600 | 0.5260 | 0.6840 | 0.5340 | 577.5 | 1 | 512
+hdc-sign-4096 (Lance) | IVF_FLAT 1000 partitions, nprobes 50 (2000 q) | 0.0360 | 0.0445 | 0.0465 | 0.0375 | 9.0 | 38 | 512
+hdc-sign-4096 (Lance) | IVF_FLAT 1000 partitions, nprobes 200 (2000 q) | 0.1555 | 0.2265 | 0.2560 | 0.2090 | 17.8 | 38 | 512
+dense-bge (Lance) | brute force (500 q) | 0.1500 | 0.2500 | 0.3420 | 0.3220 | 1413.2 | 1 | 768 (float16)
+dense-bge (Lance) | IVF_FLAT 1000 partitions, nprobes 50 (2000 q) | 0.1250 | 0.1980 | 0.2710 | 0.2550 | 35.2 | 149 | 768 (float16)
+dense-bge (Lance) | IVF_FLAT 1000 partitions, nprobes 200 (2000 q) | 0.1370 | 0.2135 | 0.2940 | 0.2780 | 84.4 | 149 | 768 (float16)
+dense-multilingual-e5 (native script) (Lance) | brute force (500 q) | 0.2420 | 0.3800 | 0.5160 | 0.4540 | 1684.2 | 2 | 768 (float16)
+dense-multilingual-e5 (native script) (Lance) | IVF_FLAT 1000 partitions, nprobes 50 (2000 q) | 0.0945 | 0.1405 | 0.1820 | 0.1600 | 27.8 | 212 | 768 (float16)
+dense-multilingual-e5 (native script) (Lance) | IVF_FLAT 1000 partitions, nprobes 200 (2000 q) | 0.1565 | 0.2405 | 0.3085 | 0.2710 | 73.9 | 212 | 768 (float16)
+token blocking | purge blocks > 10000 | 0.1225 | 0.1765 | 0.2285 | 0.2145 | 4.8 | 2 | 108 (inverted index)
+trigram (q-gram) blocking | purge blocks > 10000 | 0.1870 | 0.3415 | 0.4545 | 0.4015 | 7.7 | 6 | 571 (inverted index)
+trigram (q-gram) blocking | purge blocks > 30000 | 0.2485 | 0.4115 | 0.5465 | 0.4820 | 10.4 | 6 | 571 (inverted index)
+# per language: found after re-ranking (query count in brackets per row)
+method | ar | el | fa | he | hi | ja | ko | ru | th | uk | zh
+exact-scan | 0.226 (93) | 0.907 (86) | 0.256 (82) | 0.337 (95) | 0.815 (92) | 0.112 (98) | 0.485 (101) | 0.891 (92) | 0.603 (68) | 0.747 (83) | 0.882 (110)
+hdc-raw-1024, brute force | 0.259 (54) | 0.905 (42) | 0.333 (33) | 0.396 (48) | 0.538 (39) | 0.160 (50) | 0.448 (58) | 0.915 (47) | 0.351 (37) | 0.698 (43) | 0.857 (49)
+hdc-raw-1024, IVF_FLAT 1000 partitions, nprobes 50 | 0.059 (202) | 0.070 (157) | 0.048 (186) | 0.070 (187) | 0.098 (184) | 0.042 (192) | 0.099 (203) | 0.146 (171) | 0.107 (149) | 0.119 (176) | 0.135 (193)
+hdc-raw-1024, IVF_FLAT 1000 partitions, nprobes 200 | 0.099 (202) | 0.287 (157) | 0.140 (186) | 0.139 (187) | 0.277 (184) | 0.078 (192) | 0.212 (203) | 0.409 (171) | 0.248 (149) | 0.341 (176) | 0.342 (193)
+hdc-sign-1024, brute force | 0.093 (54) | 0.738 (42) | 0.091 (33) | 0.188 (48) | 0.385 (39) | 0.120 (50) | 0.276 (58) | 0.702 (47) | 0.216 (37) | 0.488 (43) | 0.776 (49)
+hdc-sign-1024, IVF_FLAT 1000 partitions, nprobes 50 | 0.005 (202) | 0.051 (157) | 0.005 (186) | 0.021 (187) | 0.038 (184) | 0.005 (192) | 0.030 (203) | 0.035 (171) | 0.027 (149) | 0.045 (176) | 0.036 (193)
+hdc-sign-1024, IVF_FLAT 1000 partitions, nprobes 200 | 0.050 (202) | 0.242 (157) | 0.032 (186) | 0.091 (187) | 0.136 (184) | 0.021 (192) | 0.108 (203) | 0.246 (171) | 0.121 (149) | 0.176 (176) | 0.171 (193)
+hdc-sign-4096, brute force | 0.296 (54) | 0.952 (42) | 0.303 (33) | 0.375 (48) | 0.615 (39) | 0.140 (50) | 0.466 (58) | 0.894 (47) | 0.378 (37) | 0.628 (43) | 0.857 (49)
+hdc-sign-4096, IVF_FLAT 1000 partitions, nprobes 50 | 0.025 (202) | 0.051 (157) | 0.016 (186) | 0.037 (187) | 0.033 (184) | 0.010 (192) | 0.025 (203) | 0.082 (171) | 0.027 (149) | 0.074 (176) | 0.041 (193)
+hdc-sign-4096, IVF_FLAT 1000 partitions, nprobes 200 | 0.084 (202) | 0.344 (157) | 0.113 (186) | 0.144 (187) | 0.212 (184) | 0.036 (192) | 0.232 (203) | 0.398 (171) | 0.195 (149) | 0.295 (176) | 0.295 (193)
+dense-bge, brute force | 0.019 (54) | 0.738 (42) | 0.000 (33) | 0.062 (48) | 0.256 (39) | 0.060 (50) | 0.190 (58) | 0.809 (47) | 0.270 (37) | 0.419 (43) | 0.735 (49)
+dense-bge, IVF_FLAT 1000 partitions, nprobes 50 | 0.025 (202) | 0.522 (157) | 0.016 (186) | 0.021 (187) | 0.277 (184) | 0.042 (192) | 0.118 (203) | 0.719 (171) | 0.154 (149) | 0.381 (176) | 0.622 (193)
+dense-bge, IVF_FLAT 1000 partitions, nprobes 200 | 0.025 (202) | 0.586 (157) | 0.022 (186) | 0.032 (187) | 0.315 (184) | 0.042 (192) | 0.128 (203) | 0.766 (171) | 0.174 (149) | 0.420 (176) | 0.653 (193)
+dense-multilingual-e5 (native script), brute force | 0.333 (54) | 0.881 (42) | 0.394 (33) | 0.417 (48) | 0.744 (39) | 0.220 (50) | 0.103 (58) | 0.915 (47) | 0.216 (37) | 0.767 (43) | 0.184 (49)
+dense-multilingual-e5 (native script), IVF_FLAT 1000 partitions, nprobes 50 | 0.178 (202) | 0.204 (157) | 0.151 (186) | 0.155 (187) | 0.179 (184) | 0.036 (192) | 0.044 (203) | 0.444 (171) | 0.047 (149) | 0.318 (176) | 0.036 (193)
+dense-multilingual-e5 (native script), IVF_FLAT 1000 partitions, nprobes 200 | 0.228 (202) | 0.439 (157) | 0.237 (186) | 0.267 (187) | 0.429 (184) | 0.089 (192) | 0.054 (203) | 0.573 (171) | 0.107 (149) | 0.551 (176) | 0.078 (193)
+token blocking, purge blocks > 10000 | 0.000 (202) | 0.529 (157) | 0.000 (186) | 0.000 (187) | 0.120 (184) | 0.042 (192) | 0.005 (203) | 0.760 (171) | 0.013 (149) | 0.489 (176) | 0.503 (193)
+trigram (q-gram) blocking, purge blocks > 10000 | 0.099 (202) | 0.815 (157) | 0.081 (186) | 0.064 (187) | 0.620 (184) | 0.052 (192) | 0.217 (203) | 0.854 (171) | 0.450 (149) | 0.597 (176) | 0.736 (193)
+trigram (q-gram) blocking, purge blocks > 30000 | 0.198 (202) | 0.917 (157) | 0.134 (186) | 0.171 (187) | 0.734 (184) | 0.062 (192) | 0.365 (203) | 0.889 (171) | 0.523 (149) | 0.682 (176) | 0.788 (193)

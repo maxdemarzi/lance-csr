@@ -219,3 +219,4 @@ Recall@1 of each method's own ranking (in brackets: true match in its top 100). 
 | DBLP-Scholar, indexed | 0.852 (full scan) | 0.892 (0.947) | 0.861 (0.910) | **0.979 (0.998)** | 0.937 (0.999) |
 | Synthetic 1M, indexed (ms, B/record) | 1.000 (121 ms, full scan) | 0.979 (167 ms, 2,048 B) | 0.969 (10 ms, 512 B) | 0.971 (47 ms, 768 B) | **0.998 (5 ms, 108 B)** |
 | Synthetic 1M, every field corrupted, found after re-ranking | 0.982 (full scan) | 0.956 brute force / 0.687 indexed | 0.954 / 0.674 | 0.416 / 0.339 | 0.501 (words); **0.994 (character trigrams, 19 ms, 561 B; threshold tuned on the queries)** |
+| Names in 11 other scripts, 1M (Wikidata names, romanized queries), found after re-ranking | **0.569** (full scan) | 0.530 brute force / 0.230 indexed | 0.534 / 0.209 | 0.322 / 0.278 (multilingual on native script 0.454 / 0.271) | 0.215 (words); 0.482 (character trigrams, 10 ms) |

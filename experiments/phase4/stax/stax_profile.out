@@ -1,0 +1,100 @@
+stax: forked /home/max/erprof/.venv/bin/python (pid 300,hdc-raw-1024 brute: found 0.8/home/max/erprof/er_search.py:137: RuntimeWarning: divide by zero encountered in divide
+  w = npqgram blocking: found 0.863, median 1.7 ms, total 1.6 s
+stopped:
+  run 1  [stopped]  pid 300  352971 kperf / 55385 intervals  (/home/max/erprof/.venv/bin/python)
+=== threads
+    cpu ms  target ms off-CPU ms  samples    spans    kind   blocked  tid    name
+      0.00       0.00  190892.47        1        0  thread     other  309    jemalloc_bg_thd
+   9334.92       0.00  180386.15     4598        0  thread     other  300    python
+    790.84       0.00  187919.09      498        0  thread     other  318    lance_backgroun
+    234.58       0.00  188298.92      108        0  thread     other  320    lance-cpu
+      0.00       0.00  188342.68        0        0  thread     other  319    lance-cpu
+   5555.78       0.00  182520.33     2813        0  thread     other  312    lance_backgroun
+   6532.70       0.00  181347.86     3299        0  thread     other  315    lance_backgroun
+   8209.17       0.00  179116.30     4226        0  thread     other  313    lance_backgroun
+   5480.31       0.00  181780.48     2760        0  thread     other  316    lance_backgroun
+   7807.71       0.00  179320.89     3911        0  thread     other  314    lance_backgroun
+…36 more non-target threads
+=== top self
+note: this is a flat ranking of frames in isolation — run `stax flame` to see how they nest (caller → callee) and which costs are siblings vs. stacked.
+ active ms  target ms  samples    spans  function
+     0.000      0.000        0        0  futex_wait_queue_me (kernel:kernel)
+   128.965      0.000       31        0  epoll_wait (libc-2.33.so)
+     0.000      0.000        0        0  _GI___futex_abstimed_wait_cancelable64 (libpthread-2.33.so)
+ 45939.458      0.000    25447        0  _nss_database_lookup (libc-2.33.so)
+  3487.725      0.000     1034        0  syscall (libc-2.33.so)
+ 25387.990      0.000    12071        0  _libc_pread (libpthread-2.33.so)
+  6504.545      0.000     3963        0  lance.abi3.so+0xe79e97c (lance.abi3.so)
+  6426.187      0.000     3891        0  lance.abi3.so+0xe79e8a9 (lance.abi3.so)
+  6363.425      0.000     3806        0  lance.abi3.so+0xe79e27b (lance.abi3.so)
+  6355.640      0.000     3851        0  lance.abi3.so+0xe79e76d (lance.abi3.so)
+  6355.503      0.000     3870        0  lance.abi3.so+0xe79e4f4 (lance.abi3.so)
+  6354.387      0.000     3916        0  lance.abi3.so+0xe79e55d (lance.abi3.so)
+  6327.803      0.000     3856        0  lance.abi3.so+0xe79e48a (lance.abi3.so)
+  6294.347      0.000     3831        0  lance.abi3.so+0xe79e3b7 (lance.abi3.so)
+  6281.161      0.000     3884        0  lance.abi3.so+0xe79e9f2 (lance.abi3.so)
+  6261.278      0.000     3853        0  lance.abi3.so+0xe79e1a8 (lance.abi3.so)
+  6257.704      0.000     3830        0  lance.abi3.so+0xe79ebb0 (lance.abi3.so)
+  6254.667      0.000     3837        0  lance.abi3.so+0xe79e69a (lance.abi3.so)
+  6240.718      0.000     3870        0  lance.abi3.so+0xe79e34e (lance.abi3.so)
+  6240.381      0.000     3905        0  lance.abi3.so+0xe79ea5b (lance.abi3.so)
+  6183.353      0.000     3756        0  lance.abi3.so+0xe79e913 (lance.abi3.so)
+  6156.007      0.000     3822        0  lance.abi3.so+0xe79e5c7 (lance.abi3.so)
+  6140.245      0.000     3723        0  lance.abi3.so+0xe79e211 (lance.abi3.so)
+  6125.627      0.000     3833        0  lance.abi3.so+0xe79e2e4 (lance.abi3.so)
+  6111.345      0.000     3807        0  lance.abi3.so+0xe79ead1 (lance.abi3.so)
+  6103.721      0.000     3800        0  lance.abi3.so+0xe79ec19 (lance.abi3.so)
+  6099.940      0.000     3714        0  lance.abi3.so+0xe79e630 (lance.abi3.so)
+  6092.072      0.000     3745        0  lance.abi3.so+0xe79e421 (lance.abi3.so)
+  6063.257      0.000     3734        0  lance.abi3.so+0xe79e7d6 (lance.abi3.so)
+  6035.777      0.000     3690        0  lance.abi3.so+0xe79e703 (lance.abi3.so)
+=== top total
+note: this is a flat ranking of frames in isolation — run `stax flame` to see how they nest (caller → callee) and which costs are siblings vs. stacked.
+ active ms  target ms  samples    spans  function
+     0.000      0.000        0        0  futex_wait_queue_me (kernel:kernel)
+  3487.725      0.000     1034        0  syscall (libc-2.33.so)
+   642.160      0.000      195        0  <unresolved> (?)
+   443.235      0.000      126        0  lance.abi3.so+0xe51f0d1 (lance.abi3.so)
+   261.619      0.000       72        0  <unresolved> (?)
+ 17808.971      0.000     7496        0  <unresolved> (?)
+    28.136      0.000       15        0  <unresolved> (?)
+   169.865      0.000       46        0  <unresolved> (?)
+     0.000      0.000        0        0  _GI___futex_abstimed_wait_cancelable64 (libpthread-2.33.so)
+338115.585      0.000   207770        0  <unresolved> (?)
+337065.850      0.000   207123        0  lance.abi3.so+0xc21af0f (lance.abi3.so)
+   128.965      0.000       31        0  epoll_wait (libc-2.33.so)
+     0.000      0.000        0        0  <unresolved> (?)
+     0.000      0.000        0        0  <unresolved> (?)
+     0.000      0.000        0        0  lance.abi3.so+0xe51f11e (lance.abi3.so)
+ 45939.458      0.000    25447        0  _nss_database_lookup (libc-2.33.so)
+ 25410.212      0.000    12076        0  _libc_pread (libpthread-2.33.so)
+ 25387.990      0.000    12071        0  lance.abi3.so+0xbd3ad84 (lance.abi3.so)
+ 17963.947      0.000     9242        0  <unresolved> (?)
+ 17959.502      0.000     9241        0  <unresolved> (?)
+ 16453.185      0.000     9867        0  lance.abi3.so+0xade99c2 (lance.abi3.so)
+ 16270.504      0.000     7765        0  PyEval_EvalFrameDefault (python3.13)
+ 16310.496      0.000     9783        0  lance.abi3.so+0xb09420c (lance.abi3.so)
+    32.252      0.000        9        0  lance.abi3.so+0xe4a710b (lance.abi3.so)
+   798.256      0.000      485        0  <unresolved> (?)
+    37.860      0.000       10        0  <unresolved> (?)
+    35.630      0.000        9        0  <unresolved> (?)
+  6886.807      0.000     3689        0  lance.abi3.so+0x33e0fa9 (lance.abi3.so)
+  6882.667      0.000     3685        0  lance.abi3.so+0x33d337e (lance.abi3.so)
+  6504.545      0.000     3963        0  lance.abi3.so+0xe79e97c (lance.abi3.so)
+=== flame
+# stax flame · total active 599.972s · target 0.000s · off-CPU 4294.886s · showing active
+
+```
+  active   target   spans     %  frame
+599972.48     0.00       0 100.0  (root)
+496357.61     0.00       0  82.7    └─ <unresolved>  (?)
+337065.85     0.00       0  56.2      └─ lance.abi3.so+0xc21af0f  (lance.abi3.so)
+25604.31     0.00       0   4.3      └─ <unresolved>  (?)
+17933.33     0.00       0   3.0        └─ _nss_database_lookup  (libc-2.33.so)
+12252.80     0.00       0   2.0      └─ lance.abi3.so+0xade99c2  (lance.abi3.so)
+12155.01     0.00       0   2.0        └─ lance.abi3.so+0xb09420c  (lance.abi3.so)
+12155.01     0.00       0   2.0          └─ _nss_database_lookup  (libc-2.33.so)
+25387.99     0.00       0   4.2    └─ lance.abi3.so+0xbd3ad84  (lance.abi3.so)
+25387.99     0.00       0   4.2      └─ _libc_pread  (libpthread-2.33.so)
+```
+saved: /home/max/erprof/dblp-scholar.stax

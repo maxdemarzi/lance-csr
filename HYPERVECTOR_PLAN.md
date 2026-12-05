@@ -2025,3 +2025,30 @@ Found after re-ranking (brute force / IVF at 5% / 20% probed):
 | Trigram blocking, purge > 10k / 30k / 100k | 0.971 at 10k | 0.749 / **0.994** / 0.997 (6 / 19 / 51 ms) |
 
 Reading: heavy corruption is where word blocking (0.50) and the embedding model (0.42 even exhaustively) fail, and exhaustive HDC holds (0.956), as the HDC robustness claim predicts. But HDC still does not win: behind an IVF index it falls to 0.47-0.69, exhaustive search is slower than the exact scan, and trigram blocking with a looser purge threshold keeps 0.994 at 19 ms and 561 B per record, above even the exact field-match scan (its weighted rare-trigram ranking is a better score). The 30k threshold was picked on the test queries, so that row is tuned; the untuned 10k setting (0.749 at 6 ms) still beats every indexed HDC setting. Latencies of the heavy HDC and dense rows are inflated: other jobs were running on the machine (exact scan 169 ms then, 114 ms in a later rerun). The verdict stands: keep the hypervector layer an experiment.
+
+### 2026-12-05, follow-up: names in other scripts (`er_multiscript_fetch.py`, `er_prepare.py multiscript-1m`)
+
+Real name pairs from Wikidata (CC0): people by country of citizenship, with an English label and a label in the country's language (Arabic, Greek, Persian, Hebrew, Hindi, Japanese, Korean, Russian, Thai, Ukrainian, Chinese). After filtering (2-4 Latin words; native label in its own script; English names shared by two people dropped): 98,830 pairs, placed in random slots of the same 1M Faker population (name = English label; other fields synthetic). 11,000 queries (1,000 per language): the native label romanized by `unidecode`, with date of birth and gender each blank half the time and every other field blank. Added: multilingual-e5-small embeddings with the query read in its native script (no romanization), and trigram blocking at purge 1% and 3%.
+
+Found after re-ranking (brute force on 500 queries, the rest on 2,000; exact scan on 1,000):
+
+| Method | Brute force | IVF 5% / 20% probed |
+|---|---|---|
+| Exact field-match scan | **0.569** | |
+| HDC raw-1024 | 0.530 | 0.090 / 0.230 |
+| HDC sign-1024 | 0.370 | 0.027 / 0.123 |
+| HDC sign-4096 | 0.534 | 0.038 / 0.209 |
+| bge-small (romanized) | 0.322 | 0.255 / 0.278 |
+| multilingual-e5-small (native script) | 0.454 | 0.160 / 0.271 |
+| Word-token blocking | 0.215 (5 ms) | |
+| Trigram blocking, purge 1% / 3% | 0.402 (8 ms) / **0.482 (10 ms)** | |
+
+By language (exact scan / HDC raw brute force / multilingual e5 brute force / trigram blocking 3%): Greek 0.91 / 0.91 / 0.88 / 0.92; Russian 0.89 / 0.92 / 0.92 / 0.89; Chinese 0.88 / 0.86 / 0.18 / 0.79; Hindi 0.82 / 0.54 / 0.74 / 0.73; Ukrainian 0.75 / 0.70 / 0.77 / 0.68; Thai 0.60 / 0.35 / 0.22 / 0.52; Korean 0.49 / 0.45 / 0.10 / 0.37; Hebrew 0.34 / 0.40 / 0.42 / 0.17; Persian 0.26 / 0.33 / 0.39 / 0.13; Arabic 0.23 / 0.26 / 0.33 / 0.20; Japanese 0.11 / 0.16 / 0.22 / 0.06.
+
+Reading:
+- The bottleneck is romanization, not the search method. Every method is good on Greek, Russian and (except the embedding models) Chinese, and poor on Arabic, Persian, Hebrew (unidecode drops the vowels: "Youssef Fares" becomes "ywsf frs") and Japanese (kanji read as Chinese: "Kazuyoshi Nakamura" becomes "Zhong Cun Yi Yi").
+- HDC searched exhaustively roughly ties the exact scan (0.530 vs 0.569) and is a few points above trigram blocking (0.482; the brute-force rows use 500 queries, so the gap is within about 2 standard errors), but it is unusable behind an index (0.09-0.23), and exhaustive search at 1M costs seconds per query in Lance (about 0.7 s even as an in-memory float32 scan) against 10 ms for trigram blocking.
+- The multilingual model reading the native script is best on the abjad scripts (Arabic 0.33, Persian 0.39, Hebrew 0.42) but fails on Chinese, Korean and Thai (0.10-0.22): it does not map those scripts onto their Latin spellings.
+- Verdict unchanged. Multi-script names are a transliteration problem (name-aware romanizers per script, or a model trained on name pairs), and an HDC encoding of romanized trigrams inherits the same failures.
+
+Profiling with stax (`experiments/phase4/stax/`; WSL2): raw-sum brute-force latency is mostly Lance's float16 scan path, which reads float16 values one word at a time, recomputes reference norms each query and re-reads the table from disk; it runs at about 1 GB/s, 3x slower than an in-memory numpy scan (DBLP-Scholar 64k x 1024: Lance 134-165 ms, numpy 43 ms). Even at memory speed raw-sum HDC at 1M would take about 0.7 s per query, so the entity-resolution conclusions stand.

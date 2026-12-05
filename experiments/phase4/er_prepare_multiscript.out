@@ -1,0 +1,12 @@
+usable name pairs per language: {'ar': 19771, 'el': 10698, 'fa': 9528, 'he': 14504, 'hi': 2249, 'ja': 3607, 'ko': 4366, 'ru': 9921, 'th': 4416, 'uk': 17311, 'zh': 2459}
+generated 1000000 people in 356 s
+multiscript-1m: 11000 queries, 1000000 references, 13621 trigrams, fields ['name', 'street', 'city', 'state', 'zip', 'dob', 'phone', 'gender']; built in 483 s
+C:\Users\maxde\lance-csr\experiments\phase4\er_prepare.py:364: UserWarning: Sparse invariant checks are implicitly disabled. Memory errors (e.g. SEGFAULT) will occur when operating on a sparse tensor which violates the invariants, but checks incur performance overhead. To silence this warning, explicitly opt in or out. See `torch.sparse.check_sparse_tensor_invariants.__doc__` for guidance.  (Triggered internally at C:\actions-runner\_work\pytorch\pytorch\aten\src\ATen\Context.cpp:855.)
+  T = torch.sparse_coo_tensor(np.vstack([M.row, M.col]), M.data, (b - a, V)).to(dev).float()
+  HDC D=1024 done (529 s)
+  HDC D=4096 done (607 s)
+Loading weights:   0%|          | 0/199 [00:00<?, ?it/s]Loading weights: 100%|██████████| 199/199 [00:00<00:00, 4356.57it/s]
+  dense done (982 s)
+Loading weights:   0%|          | 0/199 [00:00<?, ?it/s]Loading weights: 100%|██████████| 199/199 [00:00<00:00, 7506.94it/s]
+  multilingual dense done (1241 s)
+  tokens done (1275 s)
