@@ -3,6 +3,7 @@
 Datasets (each: a query side and a reference side; ground truth = published matches):
   abt-buy, amazon-google, dblp-acm, dblp-scholar   Leipzig benchmarks (CC BY 4.0), one query per left record that has a match
   synthetic-1m                                     1,000,000 Faker (en_US, seed 0) people; 10,000 queries = corrupted copies
+  synthetic-1m-heavy                               the same references and query sources, with every field of every query corrupted
 
 Fields: strings -> character trigrams of the normalised value (lower case, alphanumerics, single spaces, padded with spaces);
 numbers (year, price) -> one of 32 levels (quantiles of the reference side); categorical (state, gender) -> exact value.
@@ -17,6 +18,11 @@ Everything downstream is built from one representation per field:
 Synthetic corruption (per query, 2 to 4 operations drawn at random): a typo in a string field (insert / delete / substitute /
 transpose one character, up to twice), a missing field, first and last name swapped, day and month of birth swapped, birth year
 off by one, one digit of zip or phone changed.
+Heavy corruption (synthetic-1m-heavy; every field of every query): each word of first, last, street and city gets a typo with
+probability 0.5 (at least one word per field); zip and phone always get one digit changed, plus an adjacent-digit swap half
+the time; date of birth always gets one of day/month swap, year +-1 or one digit changed; state is replaced by a random state
+or blanked half the time, gender blanked half the time; then first and last are swapped in 30% of queries and every field is
+blanked with probability 0.1.
 """
 import os
 import re
@@ -108,7 +114,46 @@ def typo(s, r):
     return "".join(s)
 
 
-def synthetic(n=1_000_000, nq=10_000):
+def heavy_corrupt(Q, j, r, states):
+    for f in ("first", "last", "street", "city"):
+        w = str(Q[f][j]).lower().split()
+        if not w:
+            continue
+        hit = r.random(len(w)) < 0.5
+        hit[r.integers(len(w))] = True
+        Q[f][j] = " ".join(typo(x, r) if h and len(x) >= 2 else x for x, h in zip(w, hit))
+    for f in ("zip", "phone"):
+        d = list(str(Q[f][j]))
+        if d:
+            k = r.integers(len(d))
+            d[k] = str((int(d[k]) + r.integers(1, 10)) % 10) if d[k].isdigit() else str(r.integers(10))
+            if r.random() < 0.5 and len(d) > 1:
+                k = r.integers(len(d) - 1)
+                d[k], d[k + 1] = d[k + 1], d[k]
+            Q[f][j] = "".join(d)
+    y, m, d = Q["dob"][j].split("-")
+    op = r.integers(3)
+    if op == 0 and int(d) <= 12 and d != m:
+        Q["dob"][j] = f"{y}-{d}-{m}"
+    elif op <= 1:
+        Q["dob"][j] = f"{int(y) + (1 if r.random() < 0.5 else -1)}-{m}-{d}"
+    else:
+        s = list(Q["dob"][j])
+        k = [i for i, c in enumerate(s) if c.isdigit()][r.integers(8)]
+        s[k] = str((int(s[k]) + r.integers(1, 10)) % 10)
+        Q["dob"][j] = "".join(s)
+    if r.random() < 0.5:
+        Q["state"][j] = states[r.integers(len(states))] if r.random() < 0.5 else ""
+    if r.random() < 0.5:
+        Q["gender"][j] = ""
+    if r.random() < 0.3:
+        Q["first"][j], Q["last"][j] = Q["last"][j], Q["first"][j]
+    for f in Q:
+        if r.random() < 0.1:
+            Q[f][j] = ""
+
+
+def synthetic(n=1_000_000, nq=10_000, heavy=False):
     from faker import Faker
 
     fk = Faker("en_US")
@@ -131,7 +176,11 @@ def synthetic(n=1_000_000, nq=10_000):
     qsrc = r.choice(n, nq, replace=False)
     Q = {k: [v[i] for i in qsrc] for k, v in cols.items()}
     string_fields = ["first", "last", "street", "city", "zip", "phone"]
+    states = sorted(set(cols["state"]))
     for j in range(nq):
+        if heavy:
+            heavy_corrupt(Q, j, r, states)
+            continue
         for _ in range(r.integers(2, 5)):
             op = r.integers(6)
             if op == 0:
@@ -185,8 +234,8 @@ def trigram_matrix(values, vocab, grow):
 
 def build(name):
     t0 = time.time()
-    if name == "synthetic-1m":
-        Qf, Rf, schema, truth = synthetic()
+    if name.startswith("synthetic-1m"):
+        Qf, Rf, schema, truth = synthetic(heavy=name.endswith("heavy"))
     else:
         Qf, Rf, schema, truth = load_leipzig(name)
     nq, nr = len(truth), len(next(iter(Rf.values())))

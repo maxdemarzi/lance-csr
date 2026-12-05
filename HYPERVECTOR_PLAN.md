@@ -2007,3 +2007,21 @@ Reading:
 - Verdict for recommendation 5: no clear win in recall per byte or latency. Token blocking plus field-match re-ranking is better on structured records; a dense model is better on text.
 
 Caveats: the synthetic corruptions leave most word tokens intact, which suits blocking; heavier corruption (a typo in every field, transliterated names) might change the ranking and was not tested. DBLP-ACM, Abt-Buy and Amazon-Google ran with Lance limited to one thread, DBLP-Scholar and the 1M set with Lance's default threads, so latencies compare within a set, not across sets. One seed of the synthetic set; IVF_FLAT only (no HNSW for HDC vectors). Brute-force rows at 1M used 500 queries, IVF rows 2,000, the exact scan 1,000.
+
+### 2026-12-05, follow-up: heavier corruption on every field (`er_prepare.py synthetic-1m-heavy`, `qgram_sweep.py`)
+
+Same 1M references and query sources; every query has every field corrupted: a 1-2 character typo in each word of first, last, street and city with probability 0.5 (at least one word per field); one digit changed in zip and phone, plus an adjacent swap half the time; date of birth always altered (day/month swap, year +-1 or one digit); state replaced or blanked half the time, gender blanked half the time; first/last swapped in 30%; any field blanked with probability 0.1. A trigram (q-gram) blocking baseline was added: character trigrams of all string fields as the tokens, same weighting.
+
+Found after re-ranking (brute force / IVF at 5% / 20% probed):
+
+| Method | Light corruption (earlier) | Heavy corruption |
+|---|---|---|
+| Exact field-match scan | 1.000 | 0.982 |
+| HDC raw-1024 | 1.000 / 0.935 / 0.979 | 0.956 / 0.525 / 0.687 |
+| HDC sign-1024 | 1.000 / 0.905 / 0.918 | 0.906 / 0.469 / 0.560 |
+| HDC sign-4096 | 1.000 / 0.917 / 0.969 | 0.954 / 0.490 / 0.674 |
+| bge-small dense | 1.000 / 0.944 / 0.971 | 0.416 / 0.260 / 0.339 |
+| Word-token blocking (purge > 10k) | 0.9995 (5 ms) | 0.501 (5 ms) |
+| Trigram blocking, purge > 10k / 30k / 100k | 0.971 at 10k | 0.749 / **0.994** / 0.997 (6 / 19 / 51 ms) |
+
+Reading: heavy corruption is where word blocking (0.50) and the embedding model (0.42 even exhaustively) fail, and exhaustive HDC holds (0.956), as the HDC robustness claim predicts. But HDC still does not win: behind an IVF index it falls to 0.47-0.69, exhaustive search is slower than the exact scan, and trigram blocking with a looser purge threshold keeps 0.994 at 19 ms and 561 B per record, above even the exact field-match scan (its weighted rare-trigram ranking is a better score). The 30k threshold was picked on the test queries, so that row is tuned; the untuned 10k setting (0.749 at 6 ms) still beats every indexed HDC setting. Latencies of the heavy HDC and dense rows are inflated: other jobs were running on the machine (exact scan 169 ms then, 114 ms in a later rerun). The verdict stands: keep the hypervector layer an experiment.

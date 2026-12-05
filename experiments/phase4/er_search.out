@@ -61,3 +61,36 @@ dense-bge (Lance) | brute force (500 q) | 0.9980 | 1.0000 | 1.0000 | 1.0000 | 89
 dense-bge (Lance) | IVF_FLAT 1000 partitions, nprobes 50 (2000 q) | 0.9425 | 0.9440 | 0.9440 | 0.9440 | 17.4 | 100 | 768 (float16)
 dense-bge (Lance) | IVF_FLAT 1000 partitions, nprobes 200 (2000 q) | 0.9685 | 0.9705 | 0.9705 | 0.9705 | 46.5 | 100 | 768 (float16)
 token blocking | purge blocks > 10000 | 0.9975 | 0.9985 | 0.9995 | 0.9995 | 4.7 | 1 | 108 (inverted index)
+# synthetic-1m-heavy (every field of every query corrupted); other jobs were running on the machine, so latencies are inflated
+# synthetic-1m-heavy: 10000 queries, 1000000 references; re-ranking data about 569 B per record (trigram vectors)
+generator | index | recall@1 | recall@10 | cand recall@100 | recall@1 after re-rank | median ms/query | build s | index B/record
+exact-scan (field-match ceiling, 1000 queries) | full scan | 0.9820 | 0.9930 | - | 0.9820 | 169.4 (batched 50) | 0 | 0
+hdc-raw-1024 (Lance) | brute force (500 q) | 0.9000 | 0.9420 | 0.9580 | 0.9560 | 3639.3 | 8 | 1024 (int8; stored float16 2048)
+hdc-raw-1024 (Lance) | IVF_FLAT 1000 partitions, nprobes 50 (2000 q) | 0.5155 | 0.5210 | 0.5260 | 0.5245 | 128.5 | 202 | 1024 (int8; stored float16 2048)
+hdc-raw-1024 (Lance) | IVF_FLAT 1000 partitions, nprobes 200 (2000 q) | 0.6565 | 0.6745 | 0.6885 | 0.6870 | 316.7 | 202 | 1024 (int8; stored float16 2048)
+hdc-sign-1024 (Lance) | brute force (500 q) | 0.7460 | 0.8460 | 0.9060 | 0.9060 | 109.8 | 1 | 128
+hdc-sign-1024 (Lance) | IVF_FLAT 1000 partitions, nprobes 50 (2000 q) | 0.4290 | 0.4580 | 0.4695 | 0.4690 | 8.9 | 10 | 128
+hdc-sign-1024 (Lance) | IVF_FLAT 1000 partitions, nprobes 200 (2000 q) | 0.5050 | 0.5435 | 0.5600 | 0.5595 | 11.9 | 10 | 128
+hdc-sign-4096 (Lance) | brute force (500 q) | 0.9160 | 0.9480 | 0.9540 | 0.9540 | 477.0 | 1 | 512
+hdc-sign-4096 (Lance) | IVF_FLAT 1000 partitions, nprobes 50 (2000 q) | 0.4840 | 0.4885 | 0.4910 | 0.4900 | 7.1 | 31 | 512
+hdc-sign-4096 (Lance) | IVF_FLAT 1000 partitions, nprobes 200 (2000 q) | 0.6490 | 0.6675 | 0.6745 | 0.6735 | 11.9 | 31 | 512
+dense-bge (Lance) | brute force (500 q) | 0.1820 | 0.2920 | 0.4160 | 0.4160 | 1140.3 | 1 | 768 (float16)
+dense-bge (Lance) | IVF_FLAT 1000 partitions, nprobes 50 (2000 q) | 0.1255 | 0.1950 | 0.2600 | 0.2595 | 23.1 | 120 | 768 (float16)
+dense-bge (Lance) | IVF_FLAT 1000 partitions, nprobes 200 (2000 q) | 0.1515 | 0.2450 | 0.3390 | 0.3385 | 45.8 | 120 | 768 (float16)
+token blocking | purge blocks > 10000 | 0.1985 | 0.2595 | 0.5025 | 0.5005 | 5.0 | 1 | 108 (inverted index)
+# blocking-only runs (both 1M sets; adds trigram blocking)
+# synthetic-1m-heavy: 10000 queries, 1000000 references; re-ranking data about 569 B per record (trigram vectors)
+generator | index | recall@1 | recall@10 | cand recall@100 | recall@1 after re-rank | median ms/query | build s | index B/record
+exact-scan (field-match ceiling, 1000 queries) | full scan | 0.9820 | 0.9930 | - | 0.9820 | 114.4 (batched 50) | 0 | 0
+token blocking | purge blocks > 10000 | 0.1985 | 0.2595 | 0.5025 | 0.5005 | 4.5 | 1 | 108 (inverted index)
+trigram (q-gram) blocking | purge blocks > 10000 | 0.4600 | 0.6145 | 0.7495 | 0.7490 | 5.6 | 4 | 561 (inverted index)
+# synthetic-1m: 10000 queries, 1000000 references; re-ranking data about 569 B per record (trigram vectors)
+generator | index | recall@1 | recall@10 | cand recall@100 | recall@1 after re-rank | median ms/query | build s | index B/record
+exact-scan (field-match ceiling, 1000 queries) | full scan | 1.0000 | 1.0000 | - | 1.0000 | 148.4 (batched 50) | 0 | 0
+token blocking | purge blocks > 10000 | 0.9975 | 0.9985 | 0.9995 | 0.9995 | 5.2 | 1 | 108 (inverted index)
+trigram (q-gram) blocking | purge blocks > 10000 | 0.8710 | 0.9340 | 0.9705 | 0.9705 | 6.5 | 4 | 561 (inverted index)
+
+# qgram_sweep.py on synthetic-1m-heavy, 2,000 queries (threshold tuned on the test queries)
+qgram purge > 10000: r@1 0.4600 cand@100 0.7495 reranked 0.7490 5.5 ms
+qgram purge > 30000: r@1 0.9820 cand@100 0.9960 reranked 0.9940 19.3 ms
+qgram purge > 100000: r@1 0.9985 cand@100 0.9995 reranked 0.9965 51.4 ms

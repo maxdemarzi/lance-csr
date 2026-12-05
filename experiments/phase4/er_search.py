@@ -7,6 +7,7 @@ Candidate generators (top 100 per query):
   hdc-raw-D         HDC raw-sum records in Lance (cosine): brute force, plus IVF_FLAT at nprobes 5% and 20% at 20k+ references; D = 1024, 4096
   hdc-sign-D        sign bits of the same records in Lance (Hamming), same settings
   dense-bge         bge-small-en-v1.5 embeddings in a Lance vector index (cosine)
+  qgram blocking    the same, with character trigrams of all string fields as the tokens (the standard typo-tolerant variant)
   blocking          schema-agnostic token blocking: word tokens of all fields, blocks larger than max(100, 1% of references) purged,
                     candidates ranked by the sum over shared tokens of 1 / log2(1 + block size) (weighted common blocks)
 Every generator's top 100 is then re-ranked by the same exact field-match score (propose, then validate).
@@ -116,10 +117,20 @@ def lance_generator(data, name, Rv, Qv, kind, metric):
     return settings
 
 
-def blocking_generator(data):
+def qgram_matrices(data):
+    """Schema-agnostic character-trigram tokens: a trigram present in any string field (binary)."""
+    Q = sum((Qf > 0).astype(np.float32) for Qf, _ in data.tf.values())
+    R = sum((Rf > 0).astype(np.float32) for _, Rf in data.tf.values())
+    return (Q > 0).astype(np.float32).tocsr(), (R > 0).astype(np.float32).tocsc()
+
+
+def blocking_generator(data, qgram=False):
     t0 = time.perf_counter()
-    Tr = sp.load_npz(data.p("tok_r.npz")).tocsc()
-    Tq = sp.load_npz(data.p("tok_q.npz")).tocsr()
+    if qgram:
+        Tq, Tr = qgram_matrices(data)
+    else:
+        Tr = sp.load_npz(data.p("tok_r.npz")).tocsc()
+        Tq = sp.load_npz(data.p("tok_q.npz")).tocsr()
     size = np.asarray(Tr.sum(0)).ravel()
     maxb = max(100, int(0.01 * data.nr))
     w = np.where((size > 0) & (size <= maxb), 1.0 / np.log2(1 + size + 1e-9), 0.0).astype(np.float32)
@@ -135,7 +146,7 @@ def blocking_generator(data):
         top = np.argsort(-s.data)[:K]
         return s.col[top].astype(np.int64)
 
-    return query, build, f"purge blocks > {maxb}"
+    return query, build, f"purge blocks > {maxb}", Tr.nnz * 8 / data.nr
 
 
 def evaluate(data, label, query, qset, n_timed):
@@ -186,6 +197,7 @@ def main():
     n = len(qs_exact)
     print(f"exact-scan (field-match ceiling, {n} queries) | full scan | {hits1 / n:.4f} | {hits10 / n:.4f} | - | {hits1 / n:.4f} | {1000 * np.median(lat):.1f} (batched 50) | 0 | 0", flush=True)
 
+    only_blocking = len(sys.argv) > 3 and sys.argv[3] == "blocking"
     os.makedirs(data.p("lance"), exist_ok=True)
     big = data.nr > 100_000
     qs_brute = qset[:500] if big else qset  # brute-force scans of 1M rows: 500 queries
@@ -196,7 +208,7 @@ def main():
             r = evaluate(data, label, q, qs, n_timed)
             print(f"{label} (Lance) | {how} ({len(qs)} q) | {r[0]:.4f} | {r[1]:.4f} | {r[2]:.4f} | {r[3]:.4f} | {r[4]:.1f} | {b:.0f} | {nbytes}", flush=True)
 
-    for D in (1024, 4096):
+    for D in (() if only_blocking else (1024, 4096)):
         Rv = np.load(data.p(f"hdc{D}_r.npy"), mmap_mode="r")
         Qv = np.load(data.p(f"hdc{D}_q.npy")).astype(np.float32)
         if not (big and D == 4096):  # raw 4096 at 1M is 8 GB float16 and was no better than 1024 on the smaller sets
@@ -205,13 +217,14 @@ def main():
         bits_q = np.packbits(Qv >= 0, axis=1)
         run(f"hdc-sign-{D}", lance_generator(data, f"sign{D}", bits_r, bits_q, "bits", "hamming"), f"{D // 8}")
         del Rv, Qv, bits_r
-    Rv = np.load(data.p("dense_r.npy"))
-    Qv = np.load(data.p("dense_q.npy")).astype(np.float32)
-    run("dense-bge", lance_generator(data, "dense", Rv, Qv, "float", "cosine"), "768 (float16)")
-    q, b, how = blocking_generator(data)
-    Tr = sp.load_npz(data.p("tok_r.npz"))
-    r = evaluate(data, "blocking", q, qset, n_timed)
-    print(f"token blocking | {how} | {r[0]:.4f} | {r[1]:.4f} | {r[2]:.4f} | {r[3]:.4f} | {r[4]:.1f} | {b:.0f} | {Tr.nnz * 8 / data.nr:.0f} (inverted index)", flush=True)
+    if not only_blocking:
+        Rv = np.load(data.p("dense_r.npy"))
+        Qv = np.load(data.p("dense_q.npy")).astype(np.float32)
+        run("dense-bge", lance_generator(data, "dense", Rv, Qv, "float", "cosine"), "768 (float16)")
+    for label, qg in (("token blocking", False), ("trigram (q-gram) blocking", True)):
+        q, b, how, nb = blocking_generator(data, qg)
+        r = evaluate(data, label, q, qset, n_timed)
+        print(f"{label} | {how} | {r[0]:.4f} | {r[1]:.4f} | {r[2]:.4f} | {r[3]:.4f} | {r[4]:.1f} | {b:.0f} | {nb:.0f} (inverted index)", flush=True)
 
 
 if __name__ == "__main__":
