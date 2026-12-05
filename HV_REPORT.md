@@ -5,10 +5,13 @@ Private fork `maxdemarzi/lance-csr`, branch `hv/sota`, as of 2026-12-04. Numbers
 ## 1. Bottom line
 
 - No accuracy or explainability advantage for hypervectors was found on any real dataset. Against tuned gradient boosting, a plain MLP and an interpretable boosting model (EBM), the hypervector and sum-only ridge models tie or trail on the same features.
-- The genuine strengths are operational: compact binary codes that search better than product quantisation at equal bytes, a fast Lance Hamming index, and a model (the sum-only ridge) that supports exact federation, deletion and streaming.
-- The biggest accuracy lever in every graph experiment was not the model family but **neighbour averaging** (mean of neighbour features over 1-2 hops), which helps boosting just as much.
-- A follow-up (section 3.4) tested the properties HDC's own advocates claim: interpretability, robustness to messiness, real-time learning, low power, hybrid types and composability. HDC has one structural edge: it learns new classes one after another without forgetting (gradient learners collapse from 0.93 to 0.41). It also factors composite vectors with unknown roles, and decodes every field back out of a stored record. But a plain centroid model on the raw features shares the no-forgetting and noise-robustness properties. A small linear model is slightly more accurate than the best HDC classifier and uses 10-45x less energy on the classic HDC benchmarks. Node count alone nearly matches HDC graph classifiers on the standard TU benchmarks. And a published HDC probe of an LLM turned out to recall memorised pairs rather than read the model.
-- The business case therefore rests on operations (privacy-friendly updates, cheap similarity search), not on better predictions. That case is plausible but unproven with buyers.
+- The biggest accuracy lever in every graph experiment was not the model family but **neighbour averaging** (mean of neighbour features over 1-2 hops), which helps boosting just as much. The graph engine, not the hypervector layer, is the stronger asset.
+- A follow-up (section 3.4) tested the properties HDC's own advocates claim, and checked our implementation against every HDC Labs research post. Two properties held up: learning new classes one after another without forgetting, and composing and decoding structured records (factoring bound vectors, schema-free analogy, exact field decoding). But each time, a control without hypervectors matched or beat HDC: a centroid on the raw features, or a plain field-match score. HDC's contribution is to pack that behaviour into one fixed-width vector. Four claims failed:
+  - **Low power:** the best HDC classifier is about 1 point less accurate than a linear model and costs 10-45x the energy.
+  - **Graph classification:** node count alone nearly matches GraphHD on five of six standard benchmarks.
+  - **LLM interpretability:** a published HDC probe recalls memorised word pairs rather than reading the model.
+  - **Incremental clustering (HDLouvain):** 3-7x faster, but about 20 points of cluster quality (NMI) lost.
+- The business case is therefore operational: **fuzzy matching of mixed-type records inside a vector index, beside lance-csr's exact graph, with exact deletion and merging** (section 4). It does not rest on better predictions or lower power. It is plausible on public data and untested at scale or with buyers.
 
 ## 2. What changed in the original repo
 
@@ -124,14 +127,31 @@ These rows include a second pass that checked every HDC Labs research post again
 
 What a buyer would actually pay for, ranked by how well the evidence supports it:
 
-1. **Cheap, compact similarity search over entity records** (entity resolution, deduplication, case matching). Binary sign codes with exact re-rank give higher recall than PQ at equal memory, and Lance's IVF Hamming index makes it fast at millions of records. Evidence: sign codes beat PQ at equal bytes in three internal-data vector families and a Lance Hamming index scales to 2M records, but on a public 128-dimensional set HNSW (float or 8-bit) is faster at the same accuracy and IVF-PQ with re-rank beats 16-byte sign codes (section 3.1). So this claim is weaker than first stated: it holds where memory per vector is the binding constraint and the code is long enough (512 bits behind an index matches HNSW's latency with a 12x smaller index at about 5 points lower overlap; reaching HNSW's 0.995 takes 1024+ bits and about 4-5x HNSW's latency, with no net memory saving once the float vectors for re-rank are counted; 128-bit codes do not hold up). Still untested: vendor vector databases and a buyer's own data.
-2. **Models that can forget and merge exactly.** Because the sum-only ridge keeps only sums, removing a customer's rows is a subtraction (6 s versus 131 s retraining at 1%), banks can contribute statistics instead of rows, and streaming updates are exact. This matters for data-deletion obligations and for multi-bank collaboration. Evidence: mechanism verified, synthetic federation shows a gain for small banks. Gaps: the mechanism is already published (this is classical ridge on sufficient statistics), differential privacy on it failed, boosting can also be federated by score averaging at a small loss, and no real bank data was tested.
-3. **Per-fact attribution.** A match score is an exact sum of per-fact contributions, which suits audit trails. Evidence: it is exact for the similarity score; no human-judged explanation study was done and nothing showed it beats EBM or tree explanations.
-4. **Lance-native storage.** Vectors and codes sit in Lance tables beside the graph data lance-csr already serves, so one store handles graph traversal, vector search and updates. This is a product-fit argument rather than a measured one.
+1. **Fuzzy matching of mixed-type records inside a vector index** (entity resolution, deduplication, case and pattern matching), with lance-csr confirming candidates exactly. This follows HDC Labs' own design: hypervectors propose, the graph validates.
+   - Evidence: encoded as raw sums (role-bound fields; graded levels for numbers), HDC found a stored Adult-census record from a corrupted copy better than exact nearest-neighbour search on the raw features: 0.766 vs 0.711 with 2 of 14 fields corrupted, 0.468 vs 0.430 with 4.
+   - The plain field-match score that HDC approximates does slightly better (0.774 / 0.485). So the product is not better matching; it is that one fixed-width vector carries the field-match score into a standard vector index. Field matching otherwise needs a full scan or a hand-built blocking scheme.
+   - The same vectors also answer multi-field and schema-free analogy queries, and decode every field back out (100%).
+   - Gaps:
+     - Compact sign codes lose about 7 points of recall against raw sums, so the cheap form and the accurate form are different products.
+     - Raw sums at D=10,000 take about 10 KB per record in int8, against about 32 B for the raw row (smaller D untested).
+     - Index speed and recall for raw-sum vectors at millions of records are untested; the Lance Hamming-index results in section 3.1 are for sign codes.
+     - There is no head-to-head yet against a standard blocking-based entity-resolution pipeline.
+2. **Compact similarity search where memory per vector is the binding constraint.** 512-bit sign codes behind an index match float HNSW's latency with a 12x smaller index, at about 5 points lower overlap. Sign codes beat PQ at equal bytes in three internal-data vector families, but not on a public 128-dimensional set, and 128-bit codes do not hold up (section 3.1). A niche, not a headline.
+3. **Models that can forget and merge exactly.** Because the sum-only ridge keeps only sums, removing a customer's rows is a subtraction (6 s versus 131 s retraining at 1%). Banks can contribute statistics instead of rows, and streaming updates are exact. This matters for data-deletion obligations and multi-bank collaboration. Evidence: mechanism verified; synthetic federation shows a gain for small banks. Gaps: the mechanism is already published (classical ridge on sufficient statistics), differential privacy on it failed, boosting can also be federated by score averaging at a small loss, and no real bank data was tested.
+4. **Adding classes without retraining or forgetting** (new fraud typologies, new product categories). HDC keeps 0.89 when classes arrive one at a time, where SGD drops to 0.41. But a nearest-class-mean model without hypervectors keeps 0.86-0.88, so this is a convenient property of the same memory, not a moat.
+5. **Per-fact attribution.** A match score is an exact sum of per-field contributions, which suits audit trails. That exactness is by construction; nothing showed it beats EBM or tree explanations, and no human-judged study was done.
+6. **Lance-native storage.** Vectors sit in Lance tables beside the graph data lance-csr already serves, so one store handles traversal, vector search and updates. A product-fit argument, not a measured one.
 
-What the evidence does not support: selling hypervectors as a more accurate fraud or graph model. Anyone who benchmarks it against boosting on neighbour-aggregated features will find boosting ahead. Positioning should be "good enough accuracy with deletion, federation and compact search", never "better accuracy".
+What the evidence does not support, and what a buyer running controls would find:
+- **Better accuracy** for fraud or graph models: boosting on neighbour-aggregated features is ahead.
+- **Low power or edge deployment:** the best HDC classifier (TrainableHD, D=256) is about 1 point less accurate than logistic regression and costs 10-45x the energy per inference on ISOLET and HAR.
+- **HDC graph classification** on TU-style benchmarks: node count alone is within 0-2 F1 points of GraphHD on five of six.
+- **LLM interpretability through an HDC probe:** 0.1% on word pairs not seen in training.
+- **Incremental clustering in place of full clustering:** NMI 0.57-0.63 vs 0.82 on MNIST, and poor on late-arriving classes.
 
-Open items that need outside input: real bank-style data (none public), buyer-demand interviews, cross-bank neighbour federation (the strongest accuracy lever, neighbour information, crosses institutional boundaries), and a privacy mechanism that keeps accuracy.
+Positioning should be "a fuzzy-matching layer that composes with an exact graph, with exact deletion", never "better accuracy" or "lower power".
+
+Open items that need outside input: the entity-resolution head-to-head at scale (section 6), buyer-demand interviews, real bank-style data (none public), cross-bank neighbour federation, and a privacy mechanism that keeps accuracy.
 
 ## 5. Pros and cons
 
@@ -150,10 +170,11 @@ Open items that need outside input: real bank-style data (none public), buyer-de
 
 ## 6. Recommendation
 
-1. Treat hypervectors as an infrastructure feature (compact search, exact deletion/merge), not as a modelling edge, and ship boosting on neighbour-aggregated features where accuracy matters.
-2. The next evidence worth buying: the same head-to-head on a customer's entity data (the public-data version is in section 3.1 and did not favour sign codes), and a pilot where two institutions share ridge sufficient statistics plus neighbour aggregates.
-3. Where HDC's structure itself is the product (class-incremental learning without retraining, one memory serving several jobs, factoring composite keys), compare it against a nearest-class-mean model and a small specialist stack before claiming an edge; in every test here the advantage came from the centroid or the bundle, not from accuracy.
-4. If those do not show a clear operational win, the accuracy results say the hypervector layer should stay an experiment.
+1. Position hypervectors as the fuzzy-matching layer beside lance-csr's exact graph: hypervectors propose candidates, graph traversal and field checks confirm them. Use raw-sum vectors where recall matters, and sign codes only where memory per record is the binding constraint.
+2. Get one piece of evidence next: a head-to-head on public entity-resolution benchmarks (for example the Leipzig sets already used here) and on synthetic corrupted records at 1M+ rows. Compare raw-sum HDC in a Lance vector index against a standard blocking pipeline and against a plain field-match score, on recall, latency and bytes per record. Then repeat on a buyer's own data.
+3. Keep the federation and deletion pilot (two institutions sharing ridge sufficient statistics plus neighbour aggregates) as the second track. Where accuracy matters, ship boosting on neighbour-aggregated features.
+4. Before claiming any HDC property, run the control without hypervectors: a centroid on raw features, a field-match score, node count, or a small linear model. In every test here, that control explained most or all of HDC's apparent advantage.
+5. If the entity-resolution head-to-head shows no clear win in recall per byte or in latency, keep the hypervector layer an experiment.
 
 ## 7. Caveats
 
