@@ -5,7 +5,7 @@
 <li>No accuracy or explainability advantage for hypervectors was found on any real dataset. Against tuned gradient boosting, a plain MLP and an interpretable boosting model (EBM), the hypervector and sum-only ridge models tie or trail on the same features.</li>
 <li>The genuine strengths are operational: compact binary codes that search better than product quantisation at equal bytes, a fast Lance Hamming index, and a model (the sum-only ridge) that supports exact federation, deletion and streaming.</li>
 <li>The biggest accuracy lever in every graph experiment was not the model family but <strong>neighbour averaging</strong> (mean of neighbour features over 1-2 hops), which helps boosting just as much.</li>
-<li>A follow-up (section 3.4) tested the properties HDC's own advocates claim: interpretability, robustness to messiness, real-time learning, low power, hybrid types and composability. HDC has one structural edge: it learns new classes one after another without forgetting (gradient learners collapse from 0.93 to 0.41). It also factors composite vectors with unknown roles, and decodes every field back out of a stored record. But a plain centroid model on the raw features shares the no-forgetting and noise-robustness properties. A small quantised linear model is more accurate and uses less energy on the classic HDC benchmarks. And a published HDC probe of an LLM turned out to recall memorised pairs rather than read the model.</li>
+<li>A follow-up (section 3.4) tested the properties HDC's own advocates claim: interpretability, robustness to messiness, real-time learning, low power, hybrid types and composability. HDC has one structural edge: it learns new classes one after another without forgetting (gradient learners collapse from 0.93 to 0.41). It also factors composite vectors with unknown roles, and decodes every field back out of a stored record. But a plain centroid model on the raw features shares the no-forgetting and noise-robustness properties. A small linear model is slightly more accurate than the best HDC classifier and uses 10-45x less energy on the classic HDC benchmarks. Node count alone nearly matches HDC graph classifiers on the standard TU benchmarks. And a published HDC probe of an LLM turned out to recall memorised pairs rather than read the model.</li>
 <li>The business case therefore rests on operations (privacy-friendly updates, cheap similarity search), not on better predictions. That case is plausible but unproven with buyers.</li>
 </ul>
 <h2>2. What changed in the original repo</h2>
@@ -313,7 +313,7 @@
 <tr>
 <td>Composability</td>
 <td>Resonator factorisation of 3 bound factors, unknown roles</td>
-<td>D=8,000 recovers an 8M-combination product 96.5% of the time with about 1/80 of the work of exhaustive search; tolerates 10% bit noise. Analogy queries without a schema work up to about 10 roles per record at D=10,000</td>
+<td>D=8,000 recovers an 8M-combination product 96.5% of the time with about 1/80 of the work of exhaustive search; tolerates 10% bit noise. Analogy queries without a schema, with records kept as raw sums (HDC Labs' convention), work up to about 20 roles per record at D=10,000 (0.907; sign-thresholded records only reach 0.318)</td>
 </tr>
 <tr>
 <td>Interpretable (of another model)</td>
@@ -323,16 +323,26 @@
 <tr>
 <td>Low power</td>
 <td>ISOLET / HAR, analytic edge energy per inference</td>
-<td>Binary HDC (D=4,096) 0.90 accuracy at about 910 nJ; int8 logistic regression 0.967 at about 25 nJ. Reading the item memory (f x D bits) dominates</td>
+<td>The strongest HDC classifier (TrainableHD, learned encoder, D=256, int8) reaches 0.951 / 0.972 at about 254 / 225 nJ; logistic regression reaches 0.962 / 0.982 at about 25 / 5 nJ. So HDC is within about 1 point of accuracy but costs 10-45x the energy. (A first run with a fixed ID-level encoder, 0.90 at 910 nJ, was a weak baseline.)</td>
 </tr>
 <tr>
 <td>All at once</td>
 <td>One Adult-census encoding doing classify, retrieve, decode, explain, delete</td>
-<td>Does every job acceptably: decode 100%, exact deletion and attribution built in, retrieval ties exact NN. Wins no job against its specialist (AUC 0.877 vs LightGBM 0.927; 40x the bytes of the raw row)</td>
+<td>Does every job acceptably: decode 100%, exact deletion and attribution built in. With raw sums, retrieval of corrupted duplicates beats exact NN on raw features (0.766 vs 0.711 at 2 fields corrupted), but the symbolic field-match score it approximates does slightly better (0.774). Classification trails LightGBM (AUC 0.880 vs 0.927)</td>
+</tr>
+<tr>
+<td>Graph classification (GraphHD family)</td>
+<td>Official TUDataset, 100 splits, plus a control the papers never ran</td>
+<td>log(node count) alone is within 0-2 F1 points of GraphHD on DD, PROTEINS, NCI1, MUTAG and PTC_FM (DD 0.760 vs 0.752); only ENZYMES needs structure. GraphHD-Order as released depends only on node count (identical codes for 100% of same-size pairs)</td>
+</tr>
+<tr>
+<td>Incremental clustering (HDLouvain)</td>
+<td>MNIST 70k with labels, bootstrap + threshold assignment</td>
+<td>3-7x faster than full Louvain but NMI 0.57-0.63 vs 0.82, hundreds of fragments vs 13 clusters, and poor on classes that arrive late (NMI 0.19-0.29 vs 0.67)</td>
 </tr>
 </tbody>
 </table>
-<p>Two bugs were found and fixed in my own code during this round: the resonator decode, which had ignored a sign ambiguity, and a tie-break vector shared by all records in the analogy test. Both had made HDC look worse. The CPU energy measurements (RAPL) are logged, but they mostly measure implementation quality, so only the analytic estimate is quoted.</p>
+<p>These rows include a second pass that checked every HDC Labs research post against our implementation (plan log, 'checking our work against every HDC Labs research post'). Two bugs were found and fixed in my own code during the first pass: the resonator decode, which had ignored a sign ambiguity, and a tie-break vector shared by all records in the analogy test. Both had made HDC look worse. The CPU energy measurements (RAPL) are logged, but they mostly measure implementation quality, so only the analytic estimate is quoted.</p>
 <h2>4. The business case for hypervectors</h2>
 <p>What a buyer would actually pay for, ranked by how well the evidence supports it:</p>
 <ol>

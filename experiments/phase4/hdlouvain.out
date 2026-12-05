@@ -1,0 +1,15 @@
+70000 images encoded to 2048-bit codes in 240 s
+order | method | bootstrap | NMI | ARI | clusters | time s | threshold | NMI on stream points | NMI on digits 7-9
+- | static Louvain (all points) | 100% | 0.8170 | 0.7914 | 13 | 205 | - | - | 0.6705
+random | hdl-major | 50% | 0.6286 | 0.5707 | 374 | 64 | 0.113 | 0.5258 | 0.4898
+random | hdl-medoid | 50% | 0.5294 | 0.4453 | 35 | 62 | 0.140 | 0.3710 | 0.4243
+random | hdl-update | 50% | 0.6030 | 0.5088 | 206 | 58 | 0.113 | 0.5027 | 0.4572
+random | hdl-major | 30% | 0.5741 | 0.5035 | 419 | 29 | 0.114 | 0.5164 | 0.4571
+random | hdl-medoid | 30% | 0.4520 | 0.3396 | 46 | 20 | 0.138 | 0.3683 | 0.3118
+random | hdl-update | 30% | 0.5395 | 0.3982 | 183 | 26 | 0.114 | 0.4862 | 0.4069
+novel | hdl-major | 50% | 0.5691 | 0.4566 | 355 | 47 | 0.113 | 0.3813 | 0.1941
+novel | hdl-medoid | 50% | 0.5102 | 0.3741 | 37 | 40 | 0.140 | 0.2687 | 0.1203
+novel | hdl-update | 50% | 0.5927 | 0.4760 | 179 | 42 | 0.113 | 0.4204 | 0.2784
+novel | hdl-major | 30% | 0.5213 | 0.3954 | 465 | 28 | 0.113 | 0.4357 | 0.2133
+novel | hdl-medoid | 30% | 0.4226 | 0.2725 | 46 | 21 | 0.139 | 0.3110 | 0.1528
+novel | hdl-update | 30% | 0.5317 | 0.3636 | 215 | 25 | 0.113 | 0.4556 | 0.2862

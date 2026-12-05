@@ -200,6 +200,9 @@ Update: the YelpChi gain is from bucket count, not pair count: 16k pairs at 16,3
 | Language ID, 30% characters corrupted | acc | 0.843 (D=10,000) | 0.790 (naive Bayes) | **0.909** (trigram centroid) |
 | Language ID, clean | acc | 0.954 | **0.995** (naive Bayes) | 0.972 |
 | Adult income (clean / 4 fields corrupted) | AUC | 0.877 / 0.843 | **0.927 / 0.861** (LightGBM) | |
-| Adult duplicate retrieval, 2 fields corrupted | recall@1 | 0.697 | **0.711** (exact NN on raw) | |
-| ISOLET, binary HDC D=4,096 vs int8 logistic | acc / analytic nJ | 0.903 / 910 | **0.967 / 25** | |
+| Adult duplicate retrieval, 2 fields corrupted | recall@1 | 0.766 (raw sums; sign 0.697) | 0.711 (exact NN on raw) | **0.774** (field-match score) |
+| ISOLET, TrainableHD D=256 int8 vs logistic | acc / analytic nJ | 0.951 / 254 | **0.962 / 25** | |
+| HAR, TrainableHD D=256 int8 vs logistic | acc / analytic nJ | 0.972 / 225 | **0.982 / 5** | |
+| TU graph classification: DD / PROTEINS / NCI1 | weighted F1 | 0.758 / **0.726** / **0.651** (GraphHD) | | **0.760** / 0.722 / 0.630 (log node count only) |
+| MNIST incremental clustering (HDLouvain, 50% bootstrap) | NMI | 0.629 | **0.817** (full Louvain) | |
 | Hyperdimensional Probe, Llama-3.2-1B | P@1 seen / unseen pairs | 0.525 / 0.001 | LLM top-1 0.341 | lookup table 0.460 / 0.000 |

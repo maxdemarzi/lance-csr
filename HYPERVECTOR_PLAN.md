@@ -1936,3 +1936,46 @@ One D = 10,000 encoding of UCI Adult (6 numeric + 8 categorical fields, 70/30 sp
 - J4 explanations: removing the top-2 attributed fields drops HDC's margin by 0.75 of its mean size (random 2 fields: 0.15). That fidelity is exact by construction: removing a field removes exactly its term. LightGBM + TreeSHAP: 0.33 vs -0.05 (missing-value routing is not the same as removing a SHAP term).
 - J5 add or delete one record: HDC class sums, one vector add or subtract (exact); LightGBM, a 2.9 s refit.
 Reading: one HDC memory does every job acceptably, and where its jobs are exact (decode, delete, additive explanation) that is built in. It wins none of the tasks a specialist can do: about 5 AUC points behind boosting, tied with raw nearest neighbour while using 40x more bytes per record. The case for HDC is one structure that can do many jobs, not better results on any one of them.
+
+## 2026-12-04 (later): checking our work against every HDC Labs research post
+
+All 13 posts under hyperdimensionalcomputing.ai/tags/research were read, plus four that define their encoding (property graph to associative search, why connected data needs associative search, durable memory / transient prototypes, turning feedback into learning). Already covered by earlier phases: bundling capacity (reproduced, phase 0), HRR vs MAP similarity (reproduced), cleanup and crosstalk, embedding projection, the graph-to-hypervectors path encoding (the Rust crate mirrors it, with raw-sum bundles), the Maker Night demo, the brief VSA history (no method). Hyperdimensional Probe: the review's first proposed extension (held-out key-value pairs) is what `hyperprobe_controls.py` ran (unseen pairs 0.001). The review also notes that the paper picks each prompt's unbinding query using the known target, so its precision is optimistic. Our single fixed key query (which the paper reports it chose 80% of the time) avoids that. Position and hardware-model posts (categorization, PhotoHDC, hardware-aware HDC, ApproxHDC) publish no code or data to rerun. Context-conditioned prototypes are 100% by construction in their own test, since the context is given. Four gaps were found and run:
+
+### 1. Raw sums instead of sign (`rawsum_rerun.py`, `rawsum_control.py`)
+Every HDC Labs post keeps bundles as raw sums. Phase 4's analogy and Adult tests had thresholded with sign(). With raw sums:
+- Analogy capacity roughly doubles: D=4,000, 10 roles 0.999 (sign 0.650); D=10,000, 20 roles 0.907 (sign 0.318), 40 roles 0.10-0.12 (sign 0.01-0.02).
+- Adult retrieval of a corrupted record (recall@1 at k = 0 / 2 / 4 / 6 fields corrupted): raw sums 0.996 / 0.766 / 0.468 / 0.194; sign 0.964 / 0.696 / 0.413 / 0.171; exact NN on one-hot + standardised numerics 0.9995 / 0.711 / 0.430 / 0.168. Raw sums now beat that NN under corruption. But control: the exact symbolic score HDC approximates (count of equal categorical fields + linear similarity of numeric levels, no hypervectors) gets 0.996 / **0.774 / 0.485 / 0.210**. The gain comes from the encoding design (equal field weights, graded numeric levels), not from hypervectors.
+- Adult classification: raw sums change AUC by under 0.004 (OnlineHD 0.880 / 0.862 / 0.845).
+
+### 2. TrainableHD (`trainablehd.py`; ISOLET / UCI-HAR, 80/20 split, 3 seeds)
+Algorithm 1 as restated in the review (50 epochs, lambda 0.01, minibatch 32; our choice B ~ N(0, 1/f) so the tanh gate is not saturated; post-training int8 instead of QAT). Test accuracy (fp32 / int8) and analytic edge nJ per inference:
+
+| D | ISOLET fixed encoder | ISOLET TrainableHD | HAR fixed | HAR TrainableHD | nJ ISOLET / HAR |
+|---|---|---|---|---|---|
+| 256 | 0.909 | **0.955 / 0.951** | 0.924 | **0.972 / 0.972** | 254 / 225 |
+| 1,024 | 0.950 | 0.960 | 0.959 | 0.972 | 1,015 / 899 |
+| 3,000 | 0.961 | 0.963 | 0.972 | 0.977 | 2,974 / 2,633 |
+| 10,000 | 0.968 | 0.967 | 0.978 | 0.978 | 9,914 / 8,776 |
+
+Logistic regression 0.962 / 0.982 at 25 / 5 nJ; MLP-128 0.959 / 0.974 at 128 / 112 nJ. Reading: the encoder-learning gain reproduces at small D (+4.6 / +4.8 points at D=256) and is gone by D=10,000 (paper: +3.6 average at 10,000). This CORRECTS the low-power entry above: my ID-level HDC (0.903 at 910 nJ) was a weak baseline. Trained HDC at D=256 is within 1 point of logistic regression, but it still needs about 10x (ISOLET) to 45x (HAR) the energy per inference. At D=10,000 the fixed-encoder HDC (a random-feature model) slightly beats logistic regression on ISOLET (0.968 vs 0.962) at about 400x the energy.
+
+### 3. HDLouvain (`hdlouvain.py`; MNIST 70,000 images, labels used only for scoring)
+The paper's pipeline (ID-level binary D=2,048, kNN graph with k=10 and w = 1 - normalised Hamming, Louvain on a bootstrap, majority representatives, threshold assignment), with our choices for k and the threshold (95th percentile of bootstrap member-to-representative distances). NMI / ARI / clusters / seconds:
+- Static Louvain on all points: 0.817 / 0.791 / 13 / 205 s.
+- HDLouvain 50% bootstrap, random arrival: majority representatives (the paper) 0.629 / 0.571 / 374 / 64 s; medoid 0.529 / 0.445 / 35; majority updated every 5,000 arrivals 0.603 / 0.509 / 206. At 30%: 0.574 / 0.504 / 419 / 29 s.
+- Digits 7-9 arrive only after a bootstrap of digits 0-6 ('novel'): NMI on the new digits 0.19-0.29, against 0.67 for static Louvain.
+Reading: the speed-up reproduces (3.2x at 50%, 7x at 30%), but quality falls by 19-24 NMI points and the fixed threshold splits the data into hundreds of small groups. Medoids are worse than majority vectors. Periodic updates trade fewer clusters for lower NMI. New classes that arrive later are clustered poorly. The paper reported modularity only (at most 8% below static), which hides this. Caveats: digits, not spectra; one seed; our threshold rule.
+
+### 4. GraphHD-Order conformance (`graphhd_order.py`; official TUDataset, 100 shared 80/20 splits, Wilcoxon + Holm)
+Weighted F1 of the published algorithms (D=10,000) and controls without hypervectors:
+
+| Dataset | GraphHD (PageRank) | GraphHD-Order published (PageRank / degree) | Order as released (node count only) | log(node count), logistic |
+|---|---|---|---|---|
+| MUTAG | **0.866** | 0.856 / 0.225 | 0.846 | 0.848 |
+| PTC_FM | 0.579 (degree 0.593) | 0.570 / 0.554 | 0.592 | 0.553 |
+| ENZYMES | **0.242** | 0.144 / 0.101 | 0.201 | 0.147 |
+| PROTEINS | **0.724** | 0.683 / 0.576 | 0.709 | 0.722 |
+| NCI1 | **0.634** (degree 0.651) | 0.616 / 0.345 | 0.630 | 0.630 |
+| DD | 0.752 (degree 0.758) | 0.735 / 0.577 | 0.755 | **0.760** |
+
+Matched pairs with the same node count: the as-released encoding is identical in 100% of pairs (confirming the review's audit). The published Order encoding is identical in 21-64% of pairs, GraphHD in 0-11%. With sum-then-sign, the degree version of published GraphHD-Order collapses (every graph encodes nearly alike). The raw-sum variant avoids that on MUTAG and NCI1 but is worse elsewhere. Reading: GraphHD-Order is significantly worse than GraphHD in almost every cell (as the paper's own table says), and the paper's "near-equal" result is explained by something bigger: on DD, PROTEINS, NCI1, MUTAG and PTC_FM, node count alone is within 0-2 points of GraphHD. These benchmarks mostly measure graph size. Only ENZYMES needs structure. Our phase 0b GraphHD check never ran this control.

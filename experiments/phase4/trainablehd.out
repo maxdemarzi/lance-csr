@@ -1,0 +1,21 @@
+dataset | model | D | test acc fp32 (mean of 3 seeds) | int8 (PTQ) | analytic edge nJ / inference
+isolet | fixed encoder, trained classes | 256 | 0.9090 +- 0.0068 | 0.9081 | 254
+isolet | TrainableHD | 256 | 0.9551 +- 0.0010 | 0.9511 | 254
+isolet | fixed encoder, trained classes | 1024 | 0.9502 +- 0.0015 | 0.9494 | 1015
+isolet | TrainableHD | 1024 | 0.9596 +- 0.0052 | 0.9596 | 1015
+isolet | fixed encoder, trained classes | 3000 | 0.9613 +- 0.0015 | 0.9611 | 2974
+isolet | TrainableHD | 3000 | 0.9632 +- 0.0017 | 0.9630 | 2974
+isolet | fixed encoder, trained classes | 10000 | 0.9679 +- 0.0021 | 0.9660 | 9914
+isolet | TrainableHD | 10000 | 0.9669 +- 0.0006 | 0.9665 | 9914
+isolet | logistic | - | 0.9622 | - | 25
+isolet | MLP 128 | - | 0.9590 | - | 128
+har | fixed encoder, trained classes | 256 | 0.9243 +- 0.0045 | 0.9246 | 225
+har | TrainableHD | 256 | 0.9717 +- 0.0020 | 0.9722 | 225
+har | fixed encoder, trained classes | 1024 | 0.9586 +- 0.0049 | 0.9568 | 899
+har | TrainableHD | 1024 | 0.9717 +- 0.0002 | 0.9731 | 899
+har | fixed encoder, trained classes | 3000 | 0.9718 +- 0.0012 | 0.9715 | 2633
+har | TrainableHD | 3000 | 0.9767 +- 0.0004 | 0.9759 | 2633
+har | fixed encoder, trained classes | 10000 | 0.9778 +- 0.0025 | 0.9767 | 8776
+har | TrainableHD | 10000 | 0.9782 +- 0.0014 | 0.9778 | 8776
+har | logistic | - | 0.9820 | - | 5
+har | MLP 128 | - | 0.9743 | - | 112

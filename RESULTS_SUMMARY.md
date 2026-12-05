@@ -51,5 +51,7 @@ No hypervector-specific accuracy or explainability advantage over a plain MLP, t
 | Robust to messiness | Language ID degrades gracefully (0.954 to 0.843 at 30% corrupted characters) | A centroid on plain trigram counts degrades less (0.972 to 0.909) |
 | Composability | Resonators factor 3 bound factors from 8M combinations (D=8,000, 96.5%); schema-free analogy up to about 10 roles | Capacity drops sharply past that |
 | Interpretable (probing an LLM) | | The Hyperdimensional Probe recalls memorised pairs: 0.525 on seen pairs, 0.001 on unseen pairs, independent of the LLM's own correctness |
-| Low power | | int8 logistic regression is more accurate (0.967 vs 0.903) and about 35x cheaper per inference (analytic) than binary HDC on ISOLET |
+| Low power | The best HDC classifier (TrainableHD, D=256) is within about 1 point of logistic regression | It still costs 10-45x the energy per inference (analytic) |
 | All at once | One encoding classifies, retrieves, decodes (100%), explains and deletes exactly | Best at none: AUC 0.877 vs LightGBM 0.927 |
+
+Second pass, the same day (every HDC Labs research post checked): raw-sum bundles (their convention) double analogy capacity and beat exact NN at finding corrupted duplicates, but the field-match score they approximate does slightly better. On five of six TU graph benchmarks, node count alone is within 2 F1 points of GraphHD. HDLouvain's incremental clustering is 3-7x faster than full Louvain but loses about 20 NMI points on MNIST.

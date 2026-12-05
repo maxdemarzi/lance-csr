@@ -1,0 +1,42 @@
+## B (raw sums). Analogy without a schema: answer = cleanup(A * B * a), records kept as raw sums
+D | roles | role overlap | accuracy raw sums | accuracy sign (from composability_b_fixed.out)
+1000 | 3 | full | 1.000
+1000 | 3 | half | 1.000
+1000 | 5 | full | 1.000
+1000 | 5 | half | 0.999
+1000 | 10 | full | 0.393
+1000 | 10 | half | 0.399
+1000 | 20 | full | 0.026
+1000 | 20 | half | 0.024
+1000 | 40 | full | 0.002
+1000 | 40 | half | 0.002
+4000 | 3 | full | 1.000
+4000 | 3 | half | 1.000
+4000 | 5 | full | 1.000
+4000 | 5 | half | 1.000
+4000 | 10 | full | 0.999
+4000 | 10 | half | 0.998
+4000 | 20 | full | 0.332
+4000 | 20 | half | 0.319
+4000 | 40 | full | 0.016
+4000 | 40 | half | 0.015
+10000 | 3 | full | 1.000
+10000 | 3 | half | 1.000
+10000 | 5 | full | 1.000
+10000 | 5 | half | 1.000
+10000 | 10 | full | 1.000
+10000 | 10 | half | 1.000
+10000 | 20 | full | 0.907
+10000 | 20 | half | 0.905
+10000 | 40 | full | 0.103
+10000 | 40 | half | 0.122
+
+## J1 (raw sums vs sign), Adult income AUC, clean / 2 / 4 fields corrupted
+sign | sums | 0.8451 | 0.8202 | 0.8048
+sign | onlinehd | 0.8773 | 0.8598 | 0.8433
+raw sums | sums | 0.8414 | 0.8194 | 0.8045
+raw sums | onlinehd | 0.8804 | 0.8623 | 0.8454
+
+## J2 (raw sums vs sign), recall@1 of the stored record from a corrupted copy, k = 0 / 2 / 4 / 6
+sign (1,250 B) | 0.9640 | 0.6955 | 0.4125 | 0.1710
+raw sums (int8 would do: |sum| <= 14) | 0.9960 | 0.7655 | 0.4675 | 0.1940
