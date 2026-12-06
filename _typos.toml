@@ -1,9 +1,23 @@
 [default]
-# Git commit hashes, such as the benchmark commits pinned in docs/sync_benchmarks.py.
-extend-ignore-re = ["\\b[0-9a-f]{7,40}\\b"]
+extend-ignore-re = [
+    # Git commit hashes, such as the benchmark commits pinned in docs/sync_benchmarks.py.
+    "\\b[0-9a-f]{7,40}\\b",
+    # Names in the hypervector notes: a GitHub user, a dataset file name, a hyphenated word.
+    "nd7141",
+    "splitted_data",
+    "mis-scaled",
+]
+
+[default.extend-identifiers]
+# Test variables in crates/lance-csr-hv: binary forms of vectors a and b.
+ba = "ba"
 
 [default.extend-words]
 # NetworKit, the graph library icebug is forked from.
 Networ = "Networ"
 # The `outWeights` field of GraphExport, lowercased in TypeDoc anchors.
 outweights = "outweights"
+
+[files]
+# Research scripts and their output logs: short variable names, and deliberately corrupted text in the data.
+extend-exclude = ["experiments/"]
