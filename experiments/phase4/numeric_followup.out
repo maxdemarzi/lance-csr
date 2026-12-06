@@ -1,0 +1,17 @@
+# numeric-cover follow-up: 2000 queries, 581012 references; all re-ranked by the 32-level field-match score
+method | setting | recall@1 | recall@10 | cand recall@100 | recall@1 after re-rank | median ms/query | B/record
+masked z-score kNN | exact numpy scan | 0.7005 | 0.7655 | 0.8265 | 0.6830 | 43.3 | 48 (10 x float32) + 2 categories
+masked z-score kNN, |dz| capped at 1 | exact numpy scan | 0.7440 | 0.8150 | 0.8850 | 0.7170 | 47.1 | 48 (10 x float32) + 2 categories
+masked z-score kNN, |dz| capped at 1, +1 per category mismatch | exact numpy scan | 0.7505 | 0.8425 | 0.9310 | 0.7120 | 51.4 | 48 (10 x float32) + 2 categories
+masked z-score kNN, |dz| capped at 0.5, +0.25 per category mismatch | exact numpy scan | 0.8585 | 0.9480 | 0.9900 | 0.7270 | 50.6 | 48 (10 x float32) + 2 categories
+binned field-pair blocking, 5 bins | purge blocks > 5810 | 0.0685 | 0.1760 | 0.2695 | 0.2135 | 1.8 | 720
+binned field-pair blocking, 5 bins | purge blocks > 17430 | 0.1470 | 0.3810 | 0.5480 | 0.4280 | 4.7 | 720
+binned field-pair blocking, 10 bins | purge blocks > 5810 | 0.3290 | 0.5760 | 0.6925 | 0.5495 | 3.6 | 720
+binned field-pair blocking, 10 bins | purge blocks > 17430 | 0.5370 | 0.8710 | 0.9610 | 0.7310 | 14.7 | 720
+binned field-pair blocking, 20 bins | purge blocks > 5810 | 0.7740 | 0.9695 | 0.9955 | 0.7550 | 6.7 | 720
+binned field-pair blocking, 20 bins | purge blocks > 17430 | 0.7985 | 0.9795 | 0.9990 | 0.7525 | 10.7 | 720
+hdc-sign-4096, 32 levels | IVF_FLAT 762 partitions, nprobes 38 (encode 94 s, index 28 s) | 0.5315 | 0.8070 | 0.9040 | 0.6355 | 4.7 | 512
+hdc-sign-4096, 64 levels | IVF_FLAT 762 partitions, nprobes 38 (encode 110 s, index 35 s) | 0.5965 | 0.8200 | 0.9055 | 0.6675 | 4.5 | 512
+hdc-sign-4096, 128 levels | IVF_FLAT 762 partitions, nprobes 38 (encode 109 s, index 33 s) | 0.6170 | 0.8230 | 0.9005 | 0.6745 | 6.0 | 512
+hdc-raw-1024, 32 levels | IVF_FLAT 762 partitions, nprobes 38 (encode 32 s, index 243 s) | 0.6010 | 0.8505 | 0.9330 | 0.6410 | 33.1 | 2048
+hdc-raw-1024, 128 levels | IVF_FLAT 762 partitions, nprobes 38 (encode 42 s, index 273 s) | 0.6860 | 0.8635 | 0.9275 | 0.6865 | 36.0 | 2048

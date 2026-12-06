@@ -2073,3 +2073,29 @@ Reading:
 - Sign-4096 behind IVF (0.641 at 4.5 ms, 512 B) beats binned blocking at the same latency (0.550 at 3.6 ms) and the exhaustive exact scan (0.629 at 153 ms).
 - But binned field-pair blocking with a looser purge reaches 0.731 at 12.5 ms and 720 B, the best of every method, including the exact scan: its candidates exclude the near-identical neighbours that the coarse 32-level score confuses with the true cell. So HDC is a sound operating point on the recall/latency curve here, not a clear win.
 - Untested, and could change the picture: a kNN baseline that skips missing fields instead of filling them (masked distance), more HDC levels than 32, other bin widths for blocking.
+
+### 2026-12-05, follow-up: the three untested numeric factors (`experiments/phase4/numeric_followup.py`, output in `numeric_followup.out`)
+
+Same data and the same 2,000 queries as above; every candidate list is re-ranked by the same 32-level field-match score. "Before" is the method's own first candidate; "after" is after re-ranking.
+
+| Method | Before re-rank | Top 10 | In top 100 | After re-rank | ms per query | Bytes per record |
+|---|---|---|---|---|---|---|
+| Masked z-score kNN (query's present fields only) | 0.700 | 0.766 | 0.827 | 0.683 | 43 | 40 + 2 categories |
+| Masked, each \|dz\| capped at 1 | 0.744 | 0.815 | 0.885 | 0.717 | 47 | same |
+| Masked, cap 1, +1 per category mismatch | 0.751 | 0.843 | 0.931 | 0.712 | 51 | same |
+| Masked, cap 0.5, +0.25 per category mismatch | **0.859** | **0.948** | 0.990 | 0.727 | 51 | same |
+| Binned blocking, 5 bins, purge 1% / 3% | 0.069 / 0.147 | 0.176 / 0.381 | 0.270 / 0.548 | 0.214 / 0.428 | 1.8 / 4.7 | 720 |
+| Binned blocking, 10 bins, purge 1% / 3% | 0.329 / 0.537 | 0.576 / 0.871 | 0.693 / 0.961 | 0.550 / 0.731 | 3.6 / 14.7 | 720 |
+| Binned blocking, 20 bins, purge 1% / 3% | 0.774 / 0.799 | 0.970 / 0.980 | **0.996** / 0.999 | **0.755** / 0.753 | **6.7** / 10.7 | 720 |
+| HDC sign-4096, 32 / 64 / 128 levels, IVF 5% | 0.532 / 0.597 / 0.617 | 0.807 / 0.820 / 0.823 | 0.904 / 0.906 / 0.901 | 0.636 / 0.668 / 0.675 | 4.7 / 4.5 / 6.0 | 512 |
+| HDC raw-1024, 32 / 128 levels, IVF 5% | 0.601 / 0.686 | 0.851 / 0.864 | 0.933 / 0.928 | 0.641 / 0.687 | 33 / 36 | 2,048 |
+
+The masked kNN is an exact single-threaded numpy scan of all 581k records (10 float32 z-scores each); a capped distance is not a metric a standard vector index supports, but at 10 dimensions an exact scan is about 23 MB per query.
+
+Reading:
+- All three factors move the comparison away from HDC. The numeric case is no longer a niche for it.
+- Skipping missing fields was the big one. The masked kNN finds 0.683 after re-ranking against 0.486 when missing fields are mean-filled, already above every HDC setting. Capping each field's |z difference| so one wrong value cannot dominate, plus a small per-category cost, gives 0.859 as the method's own first answer, the best result in the test. The cap and cost were chosen from four settings fixed in advance, but the best was read off the test queries, so treat 0.859 as slightly optimistic.
+- Narrower bins help blocking a lot: 20 bins at the 1% purge put the true cell in the candidates 99.6% of the time at 6.7 ms, and reach 0.755 after re-ranking, ahead of HDC at every setting.
+- More HDC levels help a little (sign-4096: 0.636, 0.668, 0.675 at 32, 64, 128 levels; raw-1024: 0.641 to 0.687), but candidate recall stays at about 0.90-0.93 and HDC stays below both baselines.
+- The re-ranker is now the bottleneck. The 32-level field-match score cannot separate the true cell from near-identical neighbours: with 99.9% of true cells among the candidates it still picks only about 0.75, and it lowers the capped kNN from 0.859 to 0.727. The earlier "exact ceiling" of 0.629 was a ceiling for that score, not for the task. Not tested: re-ranking blocking candidates with the capped masked distance, which would likely combine 6.7 ms with about 0.86.
+- Verdict: for mostly numeric records, ship binned field-pair blocking (20 bins) or an exact masked, capped z-score scan; HDC has no remaining advantage here.
