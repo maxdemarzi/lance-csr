@@ -5,7 +5,7 @@ One row per benchmark or test, showing the most recent number for each method. W
 Rules:
 - Higher is better unless a column says otherwise. Metric is named in each table.
 - `HV` = our hypervector method (best variant). The best score in each row is in **bold**.
-- Internal-use datasets (Elliptic, Elliptic++, WDC, cleaned TU mirror, Kaggle AMLworld page) are never published; do not copy these tables outside the private fork.
+- Raw data for every dataset is never committed. Some (Elliptic, Elliptic++, WDC, cleaned TU mirror, Kaggle AMLworld page) have unverified or restrictive terms; `DATASETS.md` lists the terms of each.
 - Single runs unless an sd is shown. Boosting run-to-run noise on Elliptic++ is about 0.01; GNN seed sd is about 0.01 and its run-to-run swing with training length is larger.
 - Last updated: 2026-12-04.
 
@@ -81,7 +81,7 @@ Own implementation (`experiments/phase3/gad_other.py`, `gad_other.out`; data con
 | T-Finance, full | 79.0 | 85.6 | 89.9 | 81.9 | MLP 74.21, XGBoost 82.64, XGB-Graph 90.12, BernNet 89.17 |
 | Weibo, full | 92.2 | 94.5 | 98.0 | 96.0 | MLP 84.88, XGBoost 94.49, XGB-Graph 97.06, RF-Graph 96.95 |
 | T-Social, full (masks 0-2) | 56.0 | n/a | 92.7 (with degree + max/min/sum/std and a bigger config: **98.3**, masks 0-2) | 14.2 | XGBoost 16.60, MLP 9.69, NA 79.21, XGB-Graph 97.34, RF-Graph 97.63 |
-| DGraph-Fin, full (official split, 1 run; internal-use third-party copy) | 4.02 | n/a | 4.40 (+degree) | 2.72 | XGBoost 2.75, MLP 2.69, XGB-Graph 3.79, NA 4.13, BWGNN 3.97 |
+| DGraph-Fin, full (official split, 1 run; third-party copy, licence not stated) | 4.02 | n/a | 4.40 (+degree) | 2.72 | XGBoost 2.75, MLP 2.69, XGB-Graph 3.79, NA 4.13, BWGNN 3.97 |
 | DGraph-Fin, semi (10 draws, 20+80 train / 20+80 val; same copy) | 1.93 (own 1.76) | n/a | 2.17 (+degree; own 2.06; sd 0.17) | 2.06 | none compared; base rate 1.26% |
 | Elliptic, full (GADBench protocol reconstructed from their notebook; internal data) | 30.0 | n/a | 80.0 (own only 78.5, +1hop 79.4) | 78.5 | XGBoost 76.93, RF 78.42, XGB-Graph 77.78, RF-Graph 78.86, MLP 43.77 |
 | Reddit, semi (100 labels) | 3.9 | 4.4 | 4.2 | 4.2 | XGBoost 4.1, NA 4.1, best GNN 4.9 (Table 11, default hparams) |

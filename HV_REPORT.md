@@ -1,6 +1,6 @@
 # Hypervectors on lance-csr: changes, test results, business case, pros and cons
 
-Private fork `maxdemarzi/lance-csr`, branch `hv/sota`, as of 2026-12-04. Numbers that come from internal-use datasets (Elliptic, Elliptic++, WDC, the cleaned TU mirror, the Kaggle AMLworld page, the Hugging Face copy of DGraph-Fin) are left out or described without values; they must not leave this fork. Full evidence: `SCOREBOARD.md` (latest numbers), `HYPERVECTOR_PLAN.md` (append-only log), `RESULTS_SUMMARY.md` (one-page guide).
+Public repository `maxdemarzi/lance-csr` (the work was done on the `hv/sota` branch, now merged into `main`), as of 2026-12-05. Some datasets have unverified or restrictive terms (Elliptic, Elliptic++, WDC, the cleaned TU mirror, the Kaggle AMLworld page, the Hugging Face copy of DGraph-Fin); this report describes their results without values, and `DATASETS.md` lists the terms of each. The raw data is never committed. Full evidence: `SCOREBOARD.md` (latest numbers), `HYPERVECTOR_PLAN.md` (append-only log), `RESULTS_SUMMARY.md` (one-page guide).
 
 ## 1. Bottom line
 
@@ -237,5 +237,5 @@ Open items that need outside input: a buyer's own matching data, especially wher
 
 - All splits follow GADBench's released masks where available; YelpChi / Amazon use my inferred 70/10/20 split (the official masks give the same MLP result).
 - Published GADBench numbers are tuned by a 100-trial search (Table 4) or default settings (Table 11); mine pick among 3-4 boosting configs by validation.
-- DGraph-Fin comes from a third-party Hugging Face copy because the official site was down; its licence is not stated. Internal use only.
+- DGraph-Fin comes from a third-party Hugging Face copy because the official site was down; its licence is not stated, so the data itself is not redistributed.
 - Single-run numbers carry noise of roughly 0.01 AUPRC on the temporal graph and up to a few points on small semi-supervised draws.

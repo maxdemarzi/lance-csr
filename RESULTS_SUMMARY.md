@@ -1,6 +1,6 @@
-# Hypervector (hv/sota) results: one-page summary
+# Hypervector results: one-page summary
 
-Written for: the project owner and anyone reading this private fork later. This is a reading guide; the numbers live in `SCOREBOARD.md` (latest per benchmark) and the history in `HYPERVECTOR_PLAN.md` (append-only). Internal-use datasets (Elliptic, Elliptic++, WDC, cleaned TU mirror, Kaggle AMLworld page) appear below only as pointers; never copy their numbers outside this private fork.
+Written for: the project owner and anyone reading this repository later. This is a reading guide; the numbers live in `SCOREBOARD.md` (latest per benchmark) and the history in `HYPERVECTOR_PLAN.md` (append-only). Datasets with unverified or restrictive terms (Elliptic, Elliptic++, WDC, cleaned TU mirror, Kaggle AMLworld page) appear below only as pointers; `DATASETS.md` lists the terms of each.
 
 ## Headline
 
@@ -34,7 +34,7 @@ No hypervector-specific accuracy or explainability advantage over a plain MLP, t
 - All AML results are on synthetic data. Real bank-style data, buyer-demand evidence, cross-bank neighbour federation and a privacy mechanism that keeps accuracy remain open and need outside input.
 - Weibo semi-supervised: boosting with neighbour means (85.7-87.1) is far above published XGBoost / NA (62.1 / 69.3) and level with published GCN (86.0); the gap to NA is large and rests on my own aggregation and 3 boosting configs against default hyperparameters.
 - T-Social (5.8M nodes): the first boosting run (1+2-hop means, 3 configs) gave 92.7 AUPRC fully supervised, 4.6 below published XGB-Graph (97.3). Adding node degree (+2) and a bigger boosting config (+3) gives 98.3 over masks 0-2, 0.7 above published. Semi-supervised 40.4 (masks 34.8 / 53.0 / 33.4) with the original features against published XGBoost 6.1 and BGNN 58.2. Re-running Tolokers, T-Finance, Questions, Weibo and Reddit with the bigger config and degree changed results by at most 0.9 points (inside the spread across masks), so the other margins over published numbers are not inflated by under-tuning; T-Social, with 2.3M training rows, is the exception.
-- DGraph-Fin comes from a third-party Hugging Face copy (the official site was down); internal use only.
+- DGraph-Fin comes from a third-party Hugging Face copy (the official site was down); its licence is not stated, so the data itself is not redistributed.
 - DGraph-Fin semi-supervised (10 draws): boosting 2.17 AUPRC with degree (own 2.06) against a 1.26% base rate; no published number compared.
 
 ## Where to start reading

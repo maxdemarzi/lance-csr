@@ -1,5 +1,5 @@
 <!doctype html><meta charset=utf-8><title>Hypervectors on lance-csr</title><style>body{font-family:Segoe UI,Arial,sans-serif;max-width:860px;margin:24px auto;font-size:11pt;line-height:1.45}table{border-collapse:collapse;width:100%;margin:10px 0;font-size:9.5pt}th,td{border:1px solid #bbb;padding:4px 6px;vertical-align:top}th{background:#eee}code{background:#f3f3f3;padding:0 3px}h1{font-size:20pt}h2{font-size:14pt;margin-top:22px}</style><h1>Hypervectors on lance-csr: changes, test results, business case, pros and cons</h1>
-<p>Private fork <code>maxdemarzi/lance-csr</code>, branch <code>hv/sota</code>, as of 2026-12-04. Numbers that come from internal-use datasets (Elliptic, Elliptic++, WDC, the cleaned TU mirror, the Kaggle AMLworld page, the Hugging Face copy of DGraph-Fin) are left out or described without values; they must not leave this fork. Full evidence: <code>SCOREBOARD.md</code> (latest numbers), <code>HYPERVECTOR_PLAN.md</code> (append-only log), <code>RESULTS_SUMMARY.md</code> (one-page guide).</p>
+<p>Public repository <code>maxdemarzi/lance-csr</code> (the work was done on the <code>hv/sota</code> branch, now merged into <code>main</code>), as of 2026-12-05. Some datasets have unverified or restrictive terms (Elliptic, Elliptic++, WDC, the cleaned TU mirror, the Kaggle AMLworld page, the Hugging Face copy of DGraph-Fin); this report describes their results without values, and <code>DATASETS.md</code> lists the terms of each. The raw data is never committed. Full evidence: <code>SCOREBOARD.md</code> (latest numbers), <code>HYPERVECTOR_PLAN.md</code> (append-only log), <code>RESULTS_SUMMARY.md</code> (one-page guide).</p>
 <h2>1. Bottom line</h2>
 <ul>
 <li>No accuracy or explainability advantage for hypervectors was found on any real dataset. Against tuned gradient boosting, a plain MLP and an interpretable boosting model (EBM), the hypervector and sum-only ridge models tie or trail on the same features.</li>
@@ -579,6 +579,6 @@
 <ul>
 <li>All splits follow GADBench's released masks where available; YelpChi / Amazon use my inferred 70/10/20 split (the official masks give the same MLP result).</li>
 <li>Published GADBench numbers are tuned by a 100-trial search (Table 4) or default settings (Table 11); mine pick among 3-4 boosting configs by validation.</li>
-<li>DGraph-Fin comes from a third-party Hugging Face copy because the official site was down; its licence is not stated. Internal use only.</li>
+<li>DGraph-Fin comes from a third-party Hugging Face copy because the official site was down; its licence is not stated, so the data itself is not redistributed.</li>
 <li>Single-run numbers carry noise of roughly 0.01 AUPRC on the temporal graph and up to a few points on small semi-supervised draws.</li>
 </ul>
