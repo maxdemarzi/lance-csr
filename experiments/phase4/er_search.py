@@ -7,6 +7,9 @@ Candidate generators (top 100 per query):
   hdc-raw-D         HDC raw-sum records in Lance (cosine): brute force, plus IVF_FLAT at nprobes 5% and 20% at 20k+ references; D = 1024, 4096
   hdc-sign-D        sign bits of the same records in Lance (Hamming), same settings
   dense-bge         bge-small-en-v1.5 embeddings in a Lance vector index (cosine)
+  numeric kNN       numeric-cover only: the numbers themselves as z-scores (missing -> 0) plus one-hot categories, Lance L2
+  binned blocking   numeric-cover only: blocking keys = pairs of binned numeric fields (10 bins over the 1-99% range, two grid
+                    offsets), same weighting and purge as token blocking
   dense-ml          multilingual-e5-small (multiscript set only): queries embedded from the native-script name, no romanization
   qgram blocking    the same, with character trigrams of all string fields as the tokens (the standard typo-tolerant variant)
   blocking          schema-agnostic token blocking: word tokens of all fields, blocks larger than max(100, 1% of references) purged,
@@ -125,9 +128,40 @@ def qgram_matrices(data):
     return (Q > 0).astype(np.float32).tocsr(), (R > 0).astype(np.float32).tocsc()
 
 
-def blocking_generator(data, qgram=False, frac=0.01):
+def binned_pair_matrices(data, bins=10):
+    """Numeric blocking keys: for every pair of numeric fields and two grid offsets (0 and half a bin), the pair of bins
+    (bin width = 1/bins of the field's 1-99% range). Missing values give no key."""
+    import glob
+    fields = sorted(os.path.basename(p)[4:-6] for p in glob.glob(data.p("num_*_r.npy")))
+    raw = {f: (np.load(data.p(f"num_{f}_q.npy")), np.load(data.p(f"num_{f}_r.npy"))) for f in fields}
+    out = []
+    for side in (0, 1):
+        n = data.nq if side == 0 else data.nr
+        rows, cols, base = [], [], 0
+        B = bins + 2
+        for a in range(len(fields)):
+            for b in range(a + 1, len(fields)):
+                for off in (0.0, 0.5):
+                    ids = []
+                    for f in (fields[a], fields[b]):
+                        lo, hi = np.nanquantile(raw[f][1], [0.01, 0.99])
+                        x = raw[f][side]
+                        ids.append(np.where(np.isnan(x), -1, np.clip(np.floor((np.nan_to_num(x) - lo) / ((hi - lo) / bins) + off), -1, bins) + 1).astype(np.int64))
+                    ok = (ids[0] >= 0) & (ids[1] >= 0) & ~np.isnan(raw[fields[a]][side]) & ~np.isnan(raw[fields[b]][side])
+                    r_ = np.flatnonzero(ok)
+                    rows.append(r_)
+                    cols.append(base + ids[0][ok] * B + ids[1][ok])
+                    base += B * B
+        rows, cols = np.concatenate(rows), np.concatenate(cols)
+        out.append(sp.csr_matrix((np.ones(len(rows), np.float32), (rows, cols)), shape=(n, base)))
+    return out[0], out[1].tocsc()
+
+
+def blocking_generator(data, qgram=False, frac=0.01, mats=None):
     t0 = time.perf_counter()
-    if qgram:
+    if mats is not None:
+        Tq, Tr = mats
+    elif qgram:
         Tq, Tr = qgram_matrices(data)
     else:
         Tr = sp.load_npz(data.p("tok_r.npz")).tocsc()
@@ -208,6 +242,7 @@ def main():
     print(f"exact-scan (field-match ceiling, {n} queries) | full scan | {hits1 / n:.4f} | {hits10 / n:.4f} | - | {hits1 / n:.4f} | {1000 * np.median(lat):.1f} (batched 50) | 0 | 0", flush=True)
 
     only_blocking = len(sys.argv) > 3 and sys.argv[3] == "blocking"
+    lean = len(sys.argv) > 3 and sys.argv[3] == "lean"  # skip sign-1024 and the English text embedding
     os.makedirs(data.p("lance"), exist_ok=True)
     big = data.nr > 100_000
     qs_brute = qset[:500] if big else qset  # brute-force scans of 1M rows: 500 queries
@@ -223,11 +258,17 @@ def main():
         Qv = np.load(data.p(f"hdc{D}_q.npy")).astype(np.float32)
         if not (big and D == 4096):  # raw 4096 at 1M is 8 GB float16 and was no better than 1024 on the smaller sets
             run(f"hdc-raw-{D}", lance_generator(data, f"hdc{D}", Rv, Qv, "float", "cosine"), f"{D} (int8; stored float16 {2 * D})")
+        if lean and D == 1024:
+            continue
         bits_r = np.packbits(Rv >= 0, axis=1)
         bits_q = np.packbits(Qv >= 0, axis=1)
         run(f"hdc-sign-{D}", lance_generator(data, f"sign{D}", bits_r, bits_q, "bits", "hamming"), f"{D // 8}")
         del Rv, Qv, bits_r
-    if not only_blocking:
+    if not only_blocking and os.path.exists(data.p("zs_r.npy")):  # plain numbers: z-scores + one-hot categories, L2
+        Rv = np.load(data.p("zs_r.npy"))
+        Qv = np.load(data.p("zs_q.npy"))
+        run("numeric kNN (z-scores)", lance_generator(data, "zs", Rv, Qv, "float", "l2"), f"{Rv.shape[1] * 2} (float16)")
+    if not only_blocking and not lean and os.path.exists(data.p("dense_r.npy")):
         Rv = np.load(data.p("dense_r.npy"))
         Qv = np.load(data.p("dense_q.npy")).astype(np.float32)
         run("dense-bge", lance_generator(data, "dense", Rv, Qv, "float", "cosine"), "768 (float16)")
@@ -235,8 +276,14 @@ def main():
             Rv = np.load(data.p("dense_ml_r.npy"))
             Qv = np.load(data.p("dense_ml_q.npy")).astype(np.float32)
             run("dense-multilingual-e5 (native script)", lance_generator(data, "dense_ml", Rv, Qv, "float", "cosine"), "768 (float16)")
-    for label, qg, frac in (("token blocking", False, 0.01), ("trigram (q-gram) blocking", True, 0.01), ("trigram (q-gram) blocking", True, 0.03)):
-        q, b, how, nb = blocking_generator(data, qg, frac)
+    blockers = [("token blocking", False, 0.01, None)]
+    if data.tf:
+        blockers += [("trigram (q-gram) blocking", True, 0.01, None), ("trigram (q-gram) blocking", True, 0.03, None)]
+    if data.lev and os.path.exists(data.p(f"num_{next(iter(data.lev))}_r.npy")):
+        mats = binned_pair_matrices(data)
+        blockers += [("binned field-pair blocking", False, 0.01, mats), ("binned field-pair blocking", False, 0.03, mats)]
+    for label, qg, frac, mats in blockers:
+        q, b, how, nb = blocking_generator(data, qg, frac, mats)
         r = evaluate(data, f"{label}, {how}", q, qset, n_timed)
         print(f"{label} | {how} | {r[0]:.4f} | {r[1]:.4f} | {r[2]:.4f} | {r[3]:.4f} | {r[4]:.1f} | {b:.0f} | {nb:.0f} (inverted index)", flush=True)
 

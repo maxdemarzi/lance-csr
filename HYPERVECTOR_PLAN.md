@@ -2052,3 +2052,24 @@ Reading:
 - Verdict unchanged. Multi-script names are a transliteration problem (name-aware romanizers per script, or a model trained on name pairs), and an HDC encoding of romanized trigrams inherits the same failures.
 
 Profiling with stax (`experiments/phase4/stax/`; WSL2): raw-sum brute-force latency is mostly Lance's float16 scan path, which reads float16 values one word at a time, recomputes reference norms each query and re-reads the table from disk; it runs at about 1 GB/s, 3x slower than an in-memory numpy scan (DBLP-Scholar 64k x 1024: Lance 134-165 ms, numpy 43 ms). Even at memory speed raw-sum HDC at 1M would take about 0.7 s per query, so the entity-resolution conclusions stand.
+
+### 2026-12-05, follow-up: mostly numeric records (`er_prepare.py numeric-cover`)
+
+Covertype (all 581,012 map cells; 10 numeric fields scaled to [0, 1], wilderness area, soil type). 10,000 queries copy a cell with Gaussian noise on every number (sd 0.5% of the field's 1-99% range; 2% made even the exact score near-useless, 0.38, because neighbouring cells are nearly identical), each number blanked with probability 0.15 or replaced by another cell's value with probability 0.05, and each category wrong or blank 10% of the time each. New baselines: the numbers themselves as a vector (z-scores, missing filled with the mean, plus one-hot categories; Lance L2), and numeric blocking on pairs of binned fields (10 bins over each field's 1-99% range, two grid offsets, all 45 field pairs; same weighting and purge thresholds as token blocking, the 3% threshold carried over from the heavy-corruption test, not tuned here).
+
+| Method | Found after re-ranking | In top 100 | ms per query | Bytes per record |
+|---|---|---|---|---|
+| Exact field-match scan (1,000 q) | 0.629 | - | 153 | 0 |
+| HDC raw-1024, brute force (500 q) | 0.626 | 0.934 | 1,700 | 2,048 |
+| HDC raw-1024, IVF 5% / 20% | 0.642 / 0.643 | 0.932 / 0.933 | 29 / 99 | 2,048 |
+| HDC sign-4096, brute force (500 q) | 0.620 | 0.904 | 312 | 512 |
+| HDC sign-4096, IVF 5% / 20% | **0.641** / 0.643 | 0.901 / 0.905 | **4.5** / 8.6 | 512 |
+| Numbers as z-scores, brute force / IVF 5% | 0.476 / 0.486 | 0.596 / 0.606 | 58 / 5.6 | 112 |
+| Word-token blocking | 0.002 | 0.002 | 0.7 | 86 |
+| Binned field-pair blocking, purge 1% / 3% | 0.550 / **0.731** | 0.693 / **0.961** | 3.6 / 12.5 | 720 |
+
+Reading:
+- This is HDC's best case. Its graded level encoding beats the numbers themselves by about 15 points (0.64 vs 0.49): a missing field simply contributes nothing and a gross error costs one field, where mean-filled z-scores are pulled away. And unlike text, numeric HDC records index well: IVF at 5% loses nothing.
+- Sign-4096 behind IVF (0.641 at 4.5 ms, 512 B) beats binned blocking at the same latency (0.550 at 3.6 ms) and the exhaustive exact scan (0.629 at 153 ms).
+- But binned field-pair blocking with a looser purge reaches 0.731 at 12.5 ms and 720 B, the best of every method, including the exact scan: its candidates exclude the near-identical neighbours that the coarse 32-level score confuses with the true cell. So HDC is a sound operating point on the recall/latency curve here, not a clear win.
+- Untested, and could change the picture: a kNN baseline that skips missing fields instead of filling them (masked distance), more HDC levels than 32, other bin widths for blocking.

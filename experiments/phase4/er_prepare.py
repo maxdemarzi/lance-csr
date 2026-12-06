@@ -7,6 +7,10 @@ Datasets (each: a query side and a reference side; ground truth = published matc
   multiscript-1m                                   the same 1M Faker population with Wikidata people (English label) placed in random
                                                    slots; queries give the native-script label romanized by unidecode, plus date of
                                                    birth and gender each blank half the time, every other field blank
+  numeric-cover                                    Covertype (581,012 map cells; 10 numeric fields scaled to [0, 1], wilderness area
+                                                   and soil type); 10,000 noisy queries: every number gets Gaussian noise (sd 0.5%, NUM_NOISE, of
+                                                   the field's 1-99% range), is blanked with probability 0.15 or replaced by another
+                                                   record's value with probability 0.05; each category wrong or blank 10% each
 
 Fields: strings -> character trigrams of the normalised value (lower case, alphanumerics, single spaces, padded with spaces);
 numbers (year, price) -> one of 32 levels (quantiles of the reference side); categorical (state, gender) -> exact value.
@@ -222,6 +226,37 @@ def multiscript(n=1_000_000, per_lang=1000):
     return Q, R, schema, truth, {"native": native, "lang": lang}
 
 
+NOISE = float(os.environ.get("NUM_NOISE", "0.005"))  # Gaussian noise sd as a fraction of the 1-99% range
+NUM_FIELDS = ["elevation", "aspect", "slope", "h_hydro", "v_hydro", "h_road", "hill_9am", "hill_noon", "hill_3pm", "h_fire"]
+
+
+def numeric_cover(nq=10_000):
+    X = np.load(os.path.join(HERE, "data", "covertype.npz"), allow_pickle=True)["X"].astype(np.float64)
+    n = len(X)
+    R = {f: X[:, k].copy() for k, f in enumerate(NUM_FIELDS)}
+    R["wilderness"] = [str(v) for v in X[:, 10:14].argmax(1)]
+    R["soil"] = [str(v) for v in X[:, 14:54].argmax(1)]
+    r = np.random.default_rng(3)
+    src = r.choice(n, nq, replace=False)
+    Q = {}
+    for f in NUM_FIELDS:
+        x = R[f][src].copy()
+        lo, hi = np.quantile(R[f], [0.01, 0.99])
+        x = np.clip(x + r.normal(0, NOISE * (hi - lo), nq), 0, 1)
+        gross = r.random(nq) < 0.05
+        x[gross] = R[f][r.integers(0, n, gross.sum())]
+        x[r.random(nq) < 0.15] = np.nan
+        Q[f] = x
+    for f, k in (("wilderness", 4), ("soil", 40)):
+        v = [R[f][i] for i in src]
+        u = r.random(nq)
+        Q[f] = [str(r.integers(k)) if a < 0.1 else ("" if a < 0.2 else b) for a, b in zip(u, v)]
+    schema = {f: "num" for f in NUM_FIELDS}
+    schema.update(wilderness="cat", soil="cat")
+    truth = [[int(i)] for i in src]
+    return Q, R, schema, truth, {"numeric": True, "no_dense": True}
+
+
 def synthetic(n=1_000_000, nq=10_000, heavy=False):
     cols = population(n)
     r = np.random.default_rng(1)
@@ -289,6 +324,8 @@ def build(name):
     extra = None
     if name == "multiscript-1m":
         Qf, Rf, schema, truth, extra = multiscript()
+    elif name == "numeric-cover":
+        Qf, Rf, schema, truth, extra = numeric_cover()
     elif name.startswith("synthetic-1m"):
         Qf, Rf, schema, truth = synthetic(heavy=name.endswith("heavy"))
     else:
@@ -299,7 +336,7 @@ def build(name):
     rng = np.random.default_rng(7)
     fields = list(schema)
     np.save(os.path.join(out, "truth.npy"), np.array([np.array(t + [-1] * (60 - len(t)))[:60] for t in truth]))
-    if extra:
+    if extra and "lang" in extra:
         np.save(os.path.join(out, "lang_q.npy"), np.array(extra["lang"]))
     vocab = {}
     tf = {}
@@ -318,12 +355,17 @@ def build(name):
     lev = {}
     for f in fields:
         if schema[f] == "num":
-            xr = np.array([to_float(v) for v in Rf[f]])
-            xq = np.array([to_float(v) for v in Qf[f]])
-            xs = np.log1p(xr[~np.isnan(xr)])
+            raw = isinstance(Rf[f], np.ndarray)  # already numbers (numeric-cover): no parsing, no log transform
+            tr = (lambda x: x) if raw else np.log1p
+            xr = Rf[f].astype(float) if raw else np.array([to_float(v) for v in Rf[f]])
+            xq = np.asarray(Qf[f], dtype=float) if raw else np.array([to_float(v) for v in Qf[f]])
+            if raw:
+                np.save(os.path.join(out, f"num_{f}_q.npy"), xq)
+                np.save(os.path.join(out, f"num_{f}_r.npy"), xr)
+            xs = tr(xr[~np.isnan(xr)])
             edges = np.unique(np.quantile(xs, np.linspace(0, 1, LEVELS + 1)[1:-1]))
             spread = (LEVELS - 1) / max(len(edges), 1)
-            to_lv = lambda x: np.where(np.isnan(x), -1, np.round(np.searchsorted(edges, np.log1p(np.nan_to_num(x)), side="right") * spread)).astype(np.int64)
+            to_lv = lambda x: np.where(np.isnan(x), -1, np.round(np.searchsorted(edges, tr(np.nan_to_num(x)), side="right") * spread)).astype(np.int64)
             lev[f] = (to_lv(xq), to_lv(xr))
             np.save(os.path.join(out, f"lev_{f}_q.npy"), lev[f][0])
             np.save(os.path.join(out, f"lev_{f}_r.npy"), lev[f][1])
@@ -336,6 +378,21 @@ def build(name):
             np.save(os.path.join(out, f"cat_{f}_q.npy"), cq)
             np.save(os.path.join(out, f"cat_{f}_r.npy"), cr)
             lev[f] = (cq, cr, len(vals))
+    if extra and extra.get("numeric"):  # plain-numbers baseline: z-scores (missing -> 0, the mean) + one-hot categories
+        for side, F, n in (("q", Qf, nq), ("r", Rf, nr)):
+            cols = []
+            for f in fields:
+                if schema[f] == "num":
+                    x = np.asarray(F[f], dtype=float)
+                    mu, sd = np.nanmean(Rf[f]), np.nanstd(Rf[f]) + 1e-12
+                    cols.append(np.nan_to_num((x - mu) / sd)[:, None])
+                else:
+                    k = lev[f][2]
+                    v = lev[f][0 if side == "q" else 1]
+                    oh = np.zeros((n, k))
+                    oh[np.arange(n)[v >= 0], v[v >= 0]] = 1
+                    cols.append(oh)
+            np.save(os.path.join(out, f"zs_{side}.npy"), np.hstack(cols).astype(np.float32))
     print(f"{name}: {nq} queries, {nr} references, {V} trigrams, fields {fields}; built in {time.time() - t0:.0f} s", flush=True)
 
     # HDC records
@@ -374,42 +431,43 @@ def build(name):
             np.save(os.path.join(out, f"hdc{D}_{side}.npy"), rec)
         print(f"  HDC D={D} done ({time.time() - t0:.0f} s)", flush=True)
 
-    # dense embeddings
-    from transformers import AutoModel, AutoTokenizer
+    if not (extra and extra.get("no_dense")):
+        # dense embeddings
+        from transformers import AutoModel, AutoTokenizer
 
-    tok = AutoTokenizer.from_pretrained("BAAI/bge-small-en-v1.5")
-    model = AutoModel.from_pretrained("BAAI/bge-small-en-v1.5").to(dev).half().eval()
+        tok = AutoTokenizer.from_pretrained("BAAI/bge-small-en-v1.5")
+        model = AutoModel.from_pretrained("BAAI/bge-small-en-v1.5").to(dev).half().eval()
 
-    def text(F, i):
-        return "; ".join(f"{f}: {F[f][i]}" for f in fields if norm(F[f][i]))
+        def text(F, i):
+            return "; ".join(f"{f}: {F[f][i]}" for f in fields if norm(F[f][i]))
 
-    for side, F, n in (("q", Qf, nq), ("r", Rf, nr)):
-        E = np.empty((n, 384), dtype=np.float16)
-        bs = 512
-        with torch.no_grad():
-            for a in range(0, n, bs):
-                b = min(n, a + bs)
-                enc = tok([text(F, i) for i in range(a, b)], padding=True, truncation=True, max_length=128, return_tensors="pt").to(dev)
-                o = model(**enc).last_hidden_state[:, 0]
-                E[a:b] = torch.nn.functional.normalize(o.float(), dim=1).cpu().numpy()
-        np.save(os.path.join(out, f"dense_{side}.npy"), E)
-    print(f"  dense done ({time.time() - t0:.0f} s)", flush=True)
-    if extra:  # multilingual model, query side reads the native-script name (no romanization)
-        tok = AutoTokenizer.from_pretrained("intfloat/multilingual-e5-small")
-        model = AutoModel.from_pretrained("intfloat/multilingual-e5-small").to(dev).half().eval()
-        Qn = dict(Qf, name=extra["native"])
-        for side, F, n in (("q", Qn, nq), ("r", Rf, nr)):
+        for side, F, n in (("q", Qf, nq), ("r", Rf, nr)):
             E = np.empty((n, 384), dtype=np.float16)
+            bs = 512
             with torch.no_grad():
-                for a in range(0, n, 512):
-                    b = min(n, a + 512)
-                    texts = ["query: " + "; ".join(f"{f}: {F[f][i]}" for f in fields if str(F[f][i]).strip()) for i in range(a, b)]
-                    enc = tok(texts, padding=True, truncation=True, max_length=128, return_tensors="pt").to(dev)
-                    h = model(**enc).last_hidden_state.float()
-                    m = enc["attention_mask"][..., None].float()
-                    E[a:b] = torch.nn.functional.normalize((h * m).sum(1) / m.sum(1), dim=1).cpu().numpy()
-            np.save(os.path.join(out, f"dense_ml_{side}.npy"), E)
-        print(f"  multilingual dense done ({time.time() - t0:.0f} s)", flush=True)
+                for a in range(0, n, bs):
+                    b = min(n, a + bs)
+                    enc = tok([text(F, i) for i in range(a, b)], padding=True, truncation=True, max_length=128, return_tensors="pt").to(dev)
+                    o = model(**enc).last_hidden_state[:, 0]
+                    E[a:b] = torch.nn.functional.normalize(o.float(), dim=1).cpu().numpy()
+            np.save(os.path.join(out, f"dense_{side}.npy"), E)
+        print(f"  dense done ({time.time() - t0:.0f} s)", flush=True)
+        if extra and "native" in extra:  # multilingual model, query side reads the native-script name (no romanization)
+            tok = AutoTokenizer.from_pretrained("intfloat/multilingual-e5-small")
+            model = AutoModel.from_pretrained("intfloat/multilingual-e5-small").to(dev).half().eval()
+            Qn = dict(Qf, name=extra["native"])
+            for side, F, n in (("q", Qn, nq), ("r", Rf, nr)):
+                E = np.empty((n, 384), dtype=np.float16)
+                with torch.no_grad():
+                    for a in range(0, n, 512):
+                        b = min(n, a + 512)
+                        texts = ["query: " + "; ".join(f"{f}: {F[f][i]}" for f in fields if str(F[f][i]).strip()) for i in range(a, b)]
+                        enc = tok(texts, padding=True, truncation=True, max_length=128, return_tensors="pt").to(dev)
+                        h = model(**enc).last_hidden_state.float()
+                        m = enc["attention_mask"][..., None].float()
+                        E[a:b] = torch.nn.functional.normalize((h * m).sum(1) / m.sum(1), dim=1).cpu().numpy()
+                np.save(os.path.join(out, f"dense_ml_{side}.npy"), E)
+            print(f"  multilingual dense done ({time.time() - t0:.0f} s)", flush=True)
 
     # word tokens for blocking (all fields)
     tv = {}

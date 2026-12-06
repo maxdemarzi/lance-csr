@@ -137,3 +137,19 @@ dense-multilingual-e5 (native script), IVF_FLAT 1000 partitions, nprobes 200 | 0
 token blocking, purge blocks > 10000 | 0.000 (202) | 0.529 (157) | 0.000 (186) | 0.000 (187) | 0.120 (184) | 0.042 (192) | 0.005 (203) | 0.760 (171) | 0.013 (149) | 0.489 (176) | 0.503 (193)
 trigram (q-gram) blocking, purge blocks > 10000 | 0.099 (202) | 0.815 (157) | 0.081 (186) | 0.064 (187) | 0.620 (184) | 0.052 (192) | 0.217 (203) | 0.854 (171) | 0.450 (149) | 0.597 (176) | 0.736 (193)
 trigram (q-gram) blocking, purge blocks > 30000 | 0.198 (202) | 0.917 (157) | 0.134 (186) | 0.171 (187) | 0.734 (184) | 0.062 (192) | 0.365 (203) | 0.889 (171) | 0.523 (149) | 0.682 (176) | 0.788 (193)
+# numeric-cover: Covertype 581,012 cells, 10 numeric + 2 categorical fields; queries: Gaussian noise sd 0.5% of range on every number, 15% missing, 5% gross errors, categories 10% wrong / 10% missing (lean run: no sign-1024, no text embedding)
+# numeric-cover: 10000 queries, 581012 references; re-ranking data about 0 B per record (trigram vectors)
+generator | index | recall@1 | recall@10 | cand recall@100 | recall@1 after re-rank | median ms/query | build s | index B/record
+exact-scan (field-match ceiling, 1000 queries) | full scan | 0.6290 | 0.8830 | - | 0.6290 | 152.5 (batched 50) | 0 | 0
+hdc-raw-1024 (Lance) | brute force (500 q) | 0.5960 | 0.8540 | 0.9340 | 0.6260 | 1699.6 | 5 | 1024 (int8; stored float16 2048)
+hdc-raw-1024 (Lance) | IVF_FLAT 762 partitions, nprobes 38 (2000 q) | 0.6155 | 0.8595 | 0.9315 | 0.6420 | 28.7 | 191 | 1024 (int8; stored float16 2048)
+hdc-raw-1024 (Lance) | IVF_FLAT 762 partitions, nprobes 152 (2000 q) | 0.6155 | 0.8610 | 0.9330 | 0.6425 | 99.1 | 191 | 1024 (int8; stored float16 2048)
+hdc-sign-4096 (Lance) | brute force (500 q) | 0.4920 | 0.8100 | 0.9040 | 0.6200 | 312.2 | 0 | 512
+hdc-sign-4096 (Lance) | IVF_FLAT 762 partitions, nprobes 38 (2000 q) | 0.5200 | 0.8135 | 0.9005 | 0.6405 | 4.5 | 18 | 512
+hdc-sign-4096 (Lance) | IVF_FLAT 762 partitions, nprobes 152 (2000 q) | 0.5205 | 0.8150 | 0.9050 | 0.6430 | 8.6 | 18 | 512
+numeric kNN (z-scores) (Lance) | brute force (500 q) | 0.2240 | 0.4040 | 0.5960 | 0.4760 | 58.2 | 0 | 112 (float16)
+numeric kNN (z-scores) (Lance) | IVF_FLAT 762 partitions, nprobes 38 (2000 q) | 0.2500 | 0.4120 | 0.6055 | 0.4855 | 5.6 | 15 | 112 (float16)
+numeric kNN (z-scores) (Lance) | IVF_FLAT 762 partitions, nprobes 152 (2000 q) | 0.2500 | 0.4120 | 0.6055 | 0.4855 | 10.1 | 15 | 112 (float16)
+token blocking | purge blocks > 5810 | 0.0000 | 0.0000 | 0.0015 | 0.0015 | 0.7 | 0 | 86 (inverted index)
+binned field-pair blocking | purge blocks > 5810 | 0.3290 | 0.5760 | 0.6925 | 0.5495 | 3.6 | 0 | 720 (inverted index)
+binned field-pair blocking | purge blocks > 17430 | 0.5370 | 0.8710 | 0.9610 | 0.7310 | 12.5 | 1 | 720 (inverted index)
