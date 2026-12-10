@@ -13,9 +13,9 @@ lance = ["dep:lance", "dep:lance-index", "dep:lance-linalg", "dep:arrow-array", 
 graph = ["lance", "dep:lance-csr", "dep:serde_json", "dep:tokio"]
 
 [dependencies]
-lance = { version = "14.0.2", optional = true }
-lance-index = { version = "14.0.2", optional = true }
-lance-linalg = { version = "14.0.2", optional = true }
+lance = { version = "15.0.0", optional = true }
+lance-index = { version = "15.0.0", optional = true }
+lance-linalg = { version = "15.0.0", optional = true }
 arrow-array = { version = "58.0.0", optional = true }
 arrow-schema = { version = "58.0.0", optional = true }
 futures = { version = "0.3", optional = true }
