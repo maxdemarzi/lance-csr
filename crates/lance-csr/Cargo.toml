@@ -37,10 +37,10 @@ datafusion-expr = "54.0.0"
 datafusion-sql = "54.0.0"
 datafusion-functions-aggregate = "54.0.0"
 futures = "0.3"
-lance = "14.0.3"
-lance-linalg = "14.0.3"
-lance-namespace = "14.0.3"
-lance-table = "14.0.3"
+lance = "15.0.0"
+lance-linalg = "15.0.0"
+lance-namespace = "15.0.0"
+lance-table = "15.0.0"
 log = "0.4"
 rayon = "1.12"
 nom = "7.1"
@@ -52,6 +52,6 @@ tokio = { version = "1.37", features = ["rt", "time"] }
 
 [dev-dependencies]
 futures = "0.3"
-lance-arrow = "14.0.3"
+lance-arrow = "15.0.0"
 tempfile = "3"
 tokio = { version = "1.37", features = ["macros", "rt-multi-thread", "time"] }
