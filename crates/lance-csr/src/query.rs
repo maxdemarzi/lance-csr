@@ -13,6 +13,7 @@ use crate::config::GraphConfig;
 use crate::error::{GraphError, Result};
 use crate::logical_plan::LogicalPlanner;
 use crate::parser::parse_cypher_query;
+use crate::path_value::EntityColumns;
 use crate::spark_dialect::build_spark_dialect;
 use arrow_array::RecordBatch;
 use arrow_schema::{Schema, SchemaRef};
@@ -147,7 +148,7 @@ fn query_dataframe(
 
     let mut state = ctx.state();
     if has_distinct_count(&plan) {
-        // shortcut: DataFusion 54 treats filtered distinct estimates as exact; remove
+        // shortcut: DataFusion 54 and 55 treat filtered distinct estimates as exact; remove
         // when upstream COUNT DISTINCT statistics preserve empty-input semantics.
         let rules = state
             .physical_optimizers()
@@ -209,6 +210,27 @@ pub(crate) async fn collect_batch(
     })
 }
 
+/// Bind scalar parameter values into a template plan, refreshing any shared
+/// `PathMatch` source caches so each execution owns its own raw batches.
+pub(crate) fn bind_plan_parameters(
+    plan: datafusion::logical_expr::LogicalPlan,
+    values: HashMap<String, datafusion::common::ScalarValue>,
+    refresh_path_sources: bool,
+) -> Result<datafusion::logical_expr::LogicalPlan> {
+    plan.with_param_values(values)
+        .and_then(|plan| {
+            if refresh_path_sources {
+                crate::path_match::refresh_path_sources(plan)
+            } else {
+                Ok(plan)
+            }
+        })
+        .map_err(|error| GraphError::PlanError {
+            message: format!("Failed to bind query parameters: {error}"),
+            location: snafu::Location::new(file!(), line!(), column!()),
+        })
+}
+
 /// Scalar parameter values, or `None` when any is a container.
 pub(crate) fn scalar_values(
     parameters: &HashMap<String, serde_json::Value>,
@@ -261,10 +283,13 @@ pub struct CypherQuery {
     fan_out: Option<crate::logical_plan::FanOut>,
     /// An unoptimized template belonging to the caller's catalog snapshot.
     cached_plan: Option<Arc<CachedPlan>>,
+    /// Whether an engine already checked the sources against `config` when it opened them.
+    sources_checked: bool,
 }
 struct CachedPlan {
     graph: crate::logical_plan::LogicalOperator,
     datafusion: datafusion::logical_expr::LogicalPlan,
+    entity_columns: EntityColumns,
     has_path_match: bool,
     catalog: Arc<dyn crate::GraphSourceCatalog>,
     parameter_types: HashMap<String, arrow_schema::DataType>,
@@ -291,13 +316,22 @@ impl CypherQuery {
             adjacency: None,
             fan_out: None,
             cached_plan: None,
+            sources_checked: false,
         })
     }
 
     /// Set the graph configuration for this query
     pub fn with_config(mut self, config: GraphConfig) -> Self {
         self.cached_plan = None;
+        self.sources_checked = false;
         self.config = Some(config);
+        self
+    }
+
+    /// Skip the check of relationship datasets when planning: the engine that owns the
+    /// catalog made it when it opened them. Call after [`Self::with_config`].
+    pub(crate) fn with_checked_sources(mut self) -> Self {
+        self.sources_checked = true;
         self
     }
 
@@ -390,9 +424,11 @@ impl CypherQuery {
             // Row counts alter plan shape.
             return Ok(false);
         }
-        let (graph, datafusion) = self.build_logical_plans(catalog.clone(), true)?;
+        let (graph, datafusion, entity_columns) =
+            self.build_logical_plans(catalog.clone(), true)?;
         self.cached_plan = Some(Arc::new(CachedPlan {
             graph,
+            entity_columns,
             has_path_match: crate::path_match::has_path_match(&datafusion)
                 .map_err(|e| GraphError::internal(format!("inspect cached query plan: {e}")))?,
             datafusion,
@@ -614,7 +650,7 @@ impl CypherQuery {
             .await?;
 
         // Generate Logical Plan
-        let (_, df_plan) = self.create_logical_plans(Arc::new(catalog))?;
+        let (_, df_plan, _) = self.create_logical_plans(Arc::new(catalog))?;
 
         // Optimize the plan using DataFusion's default optimizer rules
         // This helps simplify the plan (e.g., merging projections) to produce cleaner SQL
@@ -803,7 +839,10 @@ impl CypherQuery {
     /// Query results as an Arrow RecordBatch
     ///
     /// # Errors
-    /// Returns error if query parsing, planning, or execution fails
+    /// Returns error if query parsing, planning, or execution fails.
+    /// [`GraphError::ConfigError`] if the datasets of one relationship type have different
+    /// property columns, judged by the schemas `catalog` gives: a dataset it returns no
+    /// source for, or a source without columns, can't be checked.
     ///
     /// # Example
     /// ```ignore
@@ -830,10 +869,17 @@ impl CypherQuery {
         catalog: std::sync::Arc<dyn crate::GraphSourceCatalog>,
         ctx: datafusion::execution::context::SessionContext,
     ) -> Result<arrow::record_batch::RecordBatch> {
-        let df = self
+        let (df, entity_columns) = self
             .dataframe_with_catalog_and_context(catalog, ctx)
             .await?;
-        collect_batch(df).await
+        let batch = collect_batch(df).await?;
+        if entity_columns.is_empty() {
+            return Ok(batch);
+        }
+        let schema = crate::path_value::tag_entity_columns(&batch.schema(), &entity_columns);
+        batch
+            .with_schema(schema)
+            .map_err(|e| GraphError::internal(format!("tag entity columns: {e}")))
     }
 
     /// Execute query with an explicit catalog and session context, returning a stream.
@@ -846,15 +892,30 @@ impl CypherQuery {
         catalog: std::sync::Arc<dyn crate::GraphSourceCatalog>,
         ctx: datafusion::execution::context::SessionContext,
     ) -> Result<datafusion::physical_plan::SendableRecordBatchStream> {
-        let df = self
+        use datafusion::physical_plan::stream::RecordBatchStreamAdapter;
+        use futures::StreamExt;
+
+        let (df, entity_columns) = self
             .dataframe_with_catalog_and_context(catalog, ctx)
             .await?;
-        df.execute_stream()
+        let stream = df
+            .execute_stream()
             .await
             .map_err(|e| GraphError::ExecutionError {
                 message: format!("Failed to start query stream: {}", e),
                 location: snafu::Location::new(file!(), line!(), column!()),
-            })
+            })?;
+        if entity_columns.is_empty() {
+            return Ok(stream);
+        }
+        let schema = crate::path_value::tag_entity_columns(&stream.schema(), &entity_columns);
+        // Each batch is tagged on its own schema: UNION batches can differ in nullability.
+        let batches = stream.map(move |batch| {
+            let batch = batch?;
+            let schema = crate::path_value::tag_entity_columns(&batch.schema(), &entity_columns);
+            Ok(batch.with_schema(schema)?)
+        });
+        Ok(Box::pin(RecordBatchStreamAdapter::new(schema, batches)))
     }
 
     /// Explain the plan with an explicit catalog and session context.
@@ -873,7 +934,7 @@ impl CypherQuery {
         catalog: std::sync::Arc<dyn crate::GraphSourceCatalog>,
         ctx: datafusion::execution::context::SessionContext,
     ) -> Result<String> {
-        let (logical_plan, df_logical_plan) = self.create_logical_plans(catalog)?;
+        let (logical_plan, df_logical_plan, _) = self.create_logical_plans(catalog)?;
         let ctx = deadline::context(ctx);
         let metrics = analyze_dataframe(query_dataframe(&ctx, df_logical_plan.clone())).await?;
         self.format_explain_output(
@@ -888,9 +949,10 @@ impl CypherQuery {
         &self,
         catalog: std::sync::Arc<dyn crate::GraphSourceCatalog>,
         ctx: datafusion::execution::context::SessionContext,
-    ) -> Result<datafusion::dataframe::DataFrame> {
-        let (_logical_plan, df_logical_plan) = self.create_logical_plans(catalog)?;
-        Ok(planned_dataframe(ctx, df_logical_plan))
+    ) -> Result<(datafusion::dataframe::DataFrame, EntityColumns)> {
+        let (_logical_plan, df_logical_plan, entity_columns) =
+            self.create_logical_plans(catalog)?;
+        Ok((planned_dataframe(ctx, df_logical_plan), entity_columns))
     }
 
     /// The unoptimized DataFusion plan (phases 1-3), for embedding in a larger plan.
@@ -942,7 +1004,6 @@ impl CypherQuery {
     )> {
         use crate::InMemoryCatalog;
         use datafusion::datasource::{DefaultTableSource, MemTable};
-        use datafusion::execution::context::SessionContext;
         use std::sync::Arc;
 
         if datasets.is_empty() {
@@ -953,12 +1014,7 @@ impl CypherQuery {
         }
 
         // Create session context and catalog
-        let ctx = SessionContext::new_with_state(crate::cross_join_order::install(
-            datafusion::execution::session_state::SessionStateBuilder::new()
-                .with_default_features()
-                .with_query_planner(Arc::new(crate::csr_expand::CsrQueryPlanner))
-                .build(),
-        ));
+        let ctx = crate::engine::build_session_context(None);
         let mut catalog = InMemoryCatalog::new();
 
         // Register all datasets as tables
@@ -1024,7 +1080,6 @@ impl CypherQuery {
     )> {
         use crate::InMemoryCatalog;
         use datafusion::datasource::{DefaultTableSource, TableProvider};
-        use datafusion::execution::context::SessionContext;
         use lance::datafusion::LanceTableProvider;
         use std::sync::Arc;
 
@@ -1053,12 +1108,7 @@ impl CypherQuery {
             });
         }
 
-        let ctx = SessionContext::new_with_state(crate::cross_join_order::install(
-            datafusion::execution::session_state::SessionStateBuilder::new()
-                .with_default_features()
-                .with_query_planner(Arc::new(crate::csr_expand::CsrQueryPlanner))
-                .build(),
-        ));
+        let ctx = crate::engine::build_session_context(None);
         let mut catalog = InMemoryCatalog::new();
         let mut providers = HashMap::new();
 
@@ -1157,6 +1207,7 @@ impl CypherQuery {
     ) -> Result<(
         crate::logical_plan::LogicalOperator,
         datafusion::logical_expr::LogicalPlan,
+        EntityColumns,
     )> {
         if let Some(template) = &self.cached_plan {
             if let Some(parameters) = self.scalar_parameters() {
@@ -1167,22 +1218,16 @@ impl CypherQuery {
                 if !Arc::ptr_eq(&catalog, &template.catalog) || !same_types {
                     return self.build_logical_plans(catalog, false);
                 }
-                let plan = template
-                    .datafusion
-                    .clone()
-                    .with_param_values(parameters)
-                    .and_then(|plan| {
-                        if template.has_path_match {
-                            crate::path_match::refresh_path_sources(plan)
-                        } else {
-                            Ok(plan)
-                        }
-                    })
-                    .map_err(|error| GraphError::PlanError {
-                        message: format!("Failed to bind query parameters: {error}"),
-                        location: snafu::Location::new(file!(), line!(), column!()),
-                    })?;
-                return Ok((template.graph.clone(), plan));
+                let plan = bind_plan_parameters(
+                    template.datafusion.clone(),
+                    parameters,
+                    template.has_path_match,
+                )?;
+                return Ok((
+                    template.graph.clone(),
+                    plan,
+                    template.entity_columns.clone(),
+                ));
             }
         }
         self.build_logical_plans(catalog, false)
@@ -1195,15 +1240,28 @@ impl CypherQuery {
     ) -> Result<(
         crate::logical_plan::LogicalOperator,
         datafusion::logical_expr::LogicalPlan,
+        EntityColumns,
     )> {
         use crate::datafusion_planner::{DataFusionPlanner, GraphPhysicalPlanner};
         use crate::semantic::SemanticAnalyzer;
 
         let config = self.require_config()?;
+        if !self.sources_checked {
+            crate::engine::check_catalog_pair_properties(config, catalog.as_ref())?;
+        }
+        // A type with several pairs of node labels is planned as alternation over them, on a
+        // copy: the query itself keeps the types as written.
+        let view = config.planning_view();
+        let split = view
+            .as_ref()
+            .map(|view| crate::pattern_alternatives::split_pairs(&self.ast, config, view))
+            .transpose()?;
+        let config = view.as_ref().unwrap_or(config);
+        let written = split.as_ref().unwrap_or(&self.ast);
 
         // Phase 1: Semantic Analysis
         let mut analyzer = SemanticAnalyzer::new(config.clone()).with_catalog(catalog.clone());
-        let semantic = analyzer.analyze(&self.ast, &self.parameters)?;
+        let semantic = analyzer.analyze(written, &self.parameters)?;
         if !semantic.errors.is_empty() {
             return Err(GraphError::PlanError {
                 message: format!("Semantic analysis failed:\n{}", semantic.errors.join("\n")),
@@ -1216,7 +1274,7 @@ impl CypherQuery {
             .with_fan_out(self.fan_out.as_ref())
             .with_adjacency(self.adjacency.as_ref());
         let ast = if parameterized {
-            &self.ast
+            written
         } else {
             &semantic.ast
         };
@@ -1235,8 +1293,9 @@ impl CypherQuery {
                 .collect();
         }
         let df_logical_plan = df_planner.plan(&logical_plan)?;
+        let entity_columns = logical_planner.entity_columns(df_logical_plan.schema());
 
-        Ok((logical_plan, df_logical_plan))
+        Ok((logical_plan, df_logical_plan, entity_columns))
     }
 
     /// Helper to create all plans (graph logical, DataFusion logical, physical)
@@ -1250,7 +1309,7 @@ impl CypherQuery {
         std::sync::Arc<dyn datafusion::physical_plan::ExecutionPlan>,
     )> {
         // Phases 1-3: Create logical plans
-        let (logical_plan, df_logical_plan) = self.create_logical_plans(catalog)?;
+        let (logical_plan, df_logical_plan, _) = self.create_logical_plans(catalog)?;
 
         // Phase 4: DataFusion Physical Plan
         let ctx = deadline::context(ctx.clone());
@@ -1638,6 +1697,7 @@ impl CypherQueryBuilder {
             adjacency: None,
             fan_out: None,
             cached_plan: None,
+            sources_checked: false,
         };
 
         Ok(query)
@@ -1648,6 +1708,163 @@ impl CypherQueryBuilder {
 mod tests {
     use super::*;
     use crate::config::GraphConfig;
+    use datafusion::execution::context::SessionContext;
+
+    /// Alice and Acme share id 1 and are both in Paris; Bob works for Acme. Each pair of
+    /// LOCATED_IN reads its own dataset.
+    async fn located_in(query: &str) -> Result<Vec<String>> {
+        use arrow_array::{ArrayRef, Int64Array, StringArray};
+        let config = GraphConfig::builder()
+            .node_table("Person", "id")
+            .node_table("Company", "id")
+            .node_table("City", "id")
+            .rel_table("LOCATED_IN", "Person", "City", "src", "dst")
+            .rel_table_with_table(
+                "LOCATED_IN",
+                "Company",
+                "City",
+                "src",
+                "dst",
+                Some("company_located_in".into()),
+            )
+            .build()?;
+        let ints = |v: Vec<i64>| Arc::new(Int64Array::from(v)) as ArrayRef;
+        let node = |ids: Vec<i64>, names: Vec<&str>| {
+            RecordBatch::try_from_iter([
+                ("id", ints(ids)),
+                ("name", Arc::new(StringArray::from(names)) as ArrayRef),
+            ])
+            .unwrap()
+        };
+        let edge = |since| {
+            RecordBatch::try_from_iter([
+                ("src", ints(vec![1])),
+                ("dst", ints(vec![1])),
+                ("since", ints(vec![since])),
+            ])
+            .unwrap()
+        };
+        let query = CypherQuery::new(query)?.with_config(config);
+        let types = query.referenced_relationship_types();
+        let batch = query
+            .execute(
+                HashMap::from([
+                    ("Person".into(), node(vec![1, 2], vec!["Alice", "Bob"])),
+                    ("Company".into(), node(vec![1], vec!["Acme"])),
+                    ("City".into(), node(vec![1], vec!["Paris"])),
+                    ("LOCATED_IN".into(), edge(2019)),
+                    ("company_located_in".into(), edge(2004)),
+                ]),
+                None,
+            )
+            .await?;
+        assert!(types.iter().all(|t| !t.contains("pair")), "{types:?}");
+        let mut rows: Vec<String> = (0..batch.num_rows())
+            .map(|row| {
+                batch
+                    .columns()
+                    .iter()
+                    .map(|c| arrow::util::display::array_value_to_string(c, row).unwrap())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            })
+            .collect();
+        rows.sort();
+        Ok(rows)
+    }
+
+    #[tokio::test]
+    async fn one_type_connects_several_pairs_of_node_tables() {
+        for (query, expected) in [
+            (
+                "MATCH (x)-[r:LOCATED_IN]->(c:City {name: 'Paris'}) \
+                 RETURN x.name, type(r), r.since",
+                vec!["Acme,LOCATED_IN,2004", "Alice,LOCATED_IN,2019"],
+            ),
+            (
+                "MATCH (c:City)<-[r:LOCATED_IN]-(x) RETURN x.name, labels(r)",
+                vec!["Acme,[LOCATED_IN]", "Alice,[LOCATED_IN]"],
+            ),
+            (
+                "MATCH (x)-[r:LOCATED_IN]-(c:City) RETURN x.name, type(r)",
+                vec!["Acme,LOCATED_IN", "Alice,LOCATED_IN"],
+            ),
+            (
+                "MATCH (x)-[r]->(c:City) RETURN x.name, type(r)",
+                vec!["Acme,LOCATED_IN", "Alice,LOCATED_IN"],
+            ),
+            (
+                "MATCH (x:Company)-[:located_in]->(c:City) RETURN x.name",
+                vec!["Acme"],
+            ),
+            (
+                "MATCH (x:Person)-[r:LOCATED_IN]->(c:City) RETURN x.name, type(r)",
+                vec!["Alice,LOCATED_IN"],
+            ),
+            (
+                "MATCH (x:Person)-[:LOCATED_IN*1..3]->(c:City) RETURN x.name",
+                vec!["Alice"],
+            ),
+            (
+                "MATCH (x)-[:LOCATED_IN*1..2]->(c:City) RETURN x.name",
+                vec!["Acme", "Alice"],
+            ),
+            ("MATCH (x:City)-[:LOCATED_IN]->(c) RETURN x.name", vec![]),
+            (
+                "MATCH (x:Person) WHERE NOT (x)-[:LOCATED_IN]->(:City) RETURN x.name",
+                vec!["Bob"],
+            ),
+            (
+                "MATCH p = (x)-[:LOCATED_IN]->(c:City) \
+                 RETURN x.name, length(p) AS hops",
+                vec!["Acme,1", "Alice,1"],
+            ),
+        ] {
+            assert_eq!(located_in(query).await.unwrap(), expected, "{query}");
+        }
+    }
+
+    #[tokio::test]
+    async fn equal_ids_of_different_tables_stay_apart() {
+        for (query, expected) in [
+            (
+                "MATCH (x)-[r:LOCATED_IN]->(c:City) RETURN count(DISTINCT x) AS n",
+                vec!["2"],
+            ),
+            (
+                "MATCH (x)-[r:LOCATED_IN]->(c:City) RETURN count(DISTINCT x.id) AS n",
+                vec!["1"],
+            ),
+            (
+                "MATCH (x)-[r:LOCATED_IN]->(c:City) RETURN count(DISTINCT r) AS n",
+                vec!["2"],
+            ),
+            (
+                "MATCH (x)-[r:LOCATED_IN]->(c:City) RETURN count(x) AS n, count(r) AS m",
+                vec!["2,2"],
+            ),
+            (
+                "MATCH (x)-[:LOCATED_IN]->(c:City) WITH x AS y, count(*) AS n \
+                 RETURN count(DISTINCT y) AS m, sum(n) AS total",
+                vec!["2,2"],
+            ),
+            (
+                "MATCH (x)-[:LOCATED_IN]->(c:City) RETURN x.id, x.name, count(*) AS n",
+                vec!["1,Acme,1", "1,Alice,1"],
+            ),
+        ] {
+            assert_eq!(located_in(query).await.unwrap(), expected, "{query}");
+        }
+    }
+
+    #[tokio::test]
+    async fn dataset_and_planning_names_are_not_relationship_types() {
+        for kind in ["company_located_in", "LOCATED_IN_pair1"] {
+            let query = format!("MATCH (x:Company)-[:{kind}]->(c:City) RETURN x.name");
+            let error = located_in(&query).await.unwrap_err().to_string();
+            assert!(error.contains("doesn't exist"), "{error}");
+        }
+    }
 
     async fn relationship_type_frame(returns: &str) -> datafusion::dataframe::DataFrame {
         use arrow_array::{ArrayRef, Int64Array};
@@ -1680,6 +1897,7 @@ mod tests {
             .dataframe_with_catalog_and_context(Arc::new(catalog), ctx)
             .await
             .unwrap()
+            .0
     }
 
     #[tokio::test]
@@ -2561,7 +2779,6 @@ mod tests {
     #[tokio::test]
     async fn test_aggregate_predicates_on_empty_input() {
         use arrow_array::{BooleanArray, Int64Array};
-        use datafusion::execution::context::SessionContext;
 
         let ctx = SessionContext::new();
         ctx.register_batch(
@@ -2638,7 +2855,6 @@ mod tests {
         use arrow_array::{Int64Array, RecordBatch, StringArray};
         use arrow_schema::{DataType, Field, Schema};
         use datafusion::datasource::MemTable;
-        use datafusion::execution::context::SessionContext;
         use std::sync::Arc;
 
         // Create test data
@@ -2695,7 +2911,6 @@ mod tests {
         use arrow_array::{Int64Array, RecordBatch, StringArray};
         use arrow_schema::{DataType, Field, Schema};
         use datafusion::datasource::MemTable;
-        use datafusion::execution::context::SessionContext;
         use std::sync::Arc;
 
         // Create test data
@@ -2761,7 +2976,6 @@ mod tests {
         use arrow_array::{Int64Array, RecordBatch, StringArray};
         use arrow_schema::{DataType, Field, Schema};
         use datafusion::datasource::MemTable;
-        use datafusion::execution::context::SessionContext;
         use std::sync::Arc;
 
         // Create Person nodes
@@ -2853,7 +3067,6 @@ mod tests {
         use arrow_array::{Int64Array, RecordBatch, StringArray};
         use arrow_schema::{DataType, Field, Schema};
         use datafusion::datasource::MemTable;
-        use datafusion::execution::context::SessionContext;
         use std::sync::Arc;
 
         // Create test data

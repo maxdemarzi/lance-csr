@@ -17,10 +17,18 @@
 //! fetch ids, and a [`NodeLookupNode`] after the sort fetches those columns for the
 //! rows it keeps (see [`late_lookup`]).
 
-use super::*;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use arrow::datatypes::{DataType, Field};
 use datafusion::common::tree_node::TreeNodeRecursion;
-use datafusion::common::JoinType;
-use datafusion::logical_expr::{Distinct, Projection, Sort, SortExpr};
+use datafusion::common::{Column, DFSchema, JoinType};
+use datafusion::logical_expr::{
+    Distinct, Expr, Extension, LogicalPlan, Projection, Sort, SortExpr, UserDefinedLogicalNodeCore,
+};
+use datafusion::optimizer::{OptimizerConfig, OptimizerRule};
+
+use super::*;
 
 type DFResult<T> = datafusion::common::Result<T>;
 
@@ -74,6 +82,31 @@ fn prune(plan: LogicalPlan, required: &[usize]) -> DFResult<Transformed<LogicalP
     }
 }
 
+/// Projection pushdown can discard intermediate node ids before a trail
+/// filter. Bypass column selections directly on hops while planning a top-k
+/// lookup so the sort can retain those ids instead of carrying wide values.
+/// Stop at any other operator, especially projections that rebind variables.
+#[recursive::recursive]
+fn expose_hop_keys(plan: LogicalPlan) -> DFResult<Transformed<LogicalPlan>> {
+    match &plan {
+        LogicalPlan::Projection(p)
+            if p.expr.iter().all(|e| matches!(e, Expr::Column(_)))
+                && matches!(p.input.as_ref(), LogicalPlan::Extension(ext) if ext.node.as_any().is::<CsrExpandNode>()) =>
+        {
+            Ok(Transformed::yes(
+                expose_hop_keys(p.input.as_ref().clone())?.data,
+            ))
+        }
+        LogicalPlan::Filter(_) => plan
+            .map_children(expose_hop_keys)?
+            .map_data(LogicalPlan::recompute_schema),
+        LogicalPlan::Extension(ext) if ext.node.as_any().is::<CsrExpandNode>() => {
+            plan.map_children(expose_hop_keys)
+        }
+        _ => Ok(Transformed::no(plan)),
+    }
+}
+
 /// `plan`, a top-k sort (`ORDER BY ... LIMIT`) of a projection, as RETURN and WITH plan
 /// it, with the wide target columns the projection reads, and the sort doesn't,
 /// fetched after the sort instead of by the CSR hops below it. The hops then carry
@@ -91,7 +124,8 @@ fn late_lookup(plan: &LogicalPlan) -> DFResult<Option<LogicalPlan>> {
     let Some(keys) = keys_below_projection(sort, projection)? else {
         return Ok(None);
     };
-    let input = projection.input.as_ref();
+    let expanded = expose_hop_keys(projection.input.as_ref().clone())?;
+    let input = &expanded.data;
     let schema = input.schema();
     let (mut reads, mut sorted) = (Vec::new(), Vec::new());
     for expr in &projection.expr {
@@ -231,14 +265,14 @@ fn hop_wide_columns(plan: &LogicalPlan, found: &mut HashMap<String, Option<LateC
     };
     match hop.and_then(|h| h.target.as_ref().filter(|_| h.degrees.is_none())) {
         None => {
+            let input_names: HashSet<&str> = plan
+                .inputs()
+                .iter()
+                .flat_map(|i| i.schema().fields().iter().map(|f| f.name().as_str()))
+                .collect();
             for field in plan.schema().fields() {
-                let name = field.name();
-                if !plan
-                    .inputs()
-                    .iter()
-                    .any(|i| i.schema().fields().iter().any(|f| f.name() == name))
-                {
-                    found.insert(name.clone(), None);
+                if !input_names.contains(field.name().as_str()) {
+                    found.insert(field.name().clone(), None);
                 }
             }
         }
@@ -625,6 +659,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_passthrough_projection_does_not_pin_wide_hop_columns() {
+        let projected = LogicalPlanBuilder::from(hop_to_b().await)
+            .project(vec![col("b__id"), col("b__name")])
+            .unwrap()
+            .build()
+            .unwrap();
+        let plan = pruned(return_sorted(projected, "b.id", Some(1)));
+        assert_eq!(lookups(&plan), vec![vec!["b__name".to_string()]]);
+        assert_eq!(hop_columns(&plan), ["b__id"]);
+        assert!(!prune_plan(plan).unwrap().transformed);
+    }
+
+    #[tokio::test]
     async fn columns_the_sort_or_a_filter_below_it_reads_stay_with_the_hop() {
         let hop = hop_to_b().await;
         let filtered = LogicalPlanBuilder::from(hop.clone())
@@ -641,7 +688,27 @@ mod tests {
             let plan = pruned(plan);
             assert!(lookups(&plan).is_empty());
             assert!(hop_columns(&plan).contains(&"b__name".to_string()));
+            // Re-running pruning on the already-pruned plan must report no transformation.
+            assert!(!prune_plan(plan).unwrap().transformed);
         }
+
+        // When no wide column moves and b__id is not read above the sort, b__id is dropped.
+        let filtered = LogicalPlanBuilder::from(hop_to_b().await)
+            .filter(col("b__name").eq(lit("a")))
+            .unwrap()
+            .project(vec![
+                col("b__name").alias("b.name"),
+                col("a__id").alias("a.id"),
+            ])
+            .unwrap()
+            .sort_with_limit(vec![ident("a.id").sort(true, false)], Some(1))
+            .unwrap()
+            .build()
+            .unwrap();
+        let plan = pruned(filtered);
+        assert!(lookups(&plan).is_empty());
+        assert_eq!(hop_columns(&plan), ["b__name"]);
+        assert!(!prune_plan(plan).unwrap().transformed);
     }
 
     #[test]
@@ -782,6 +849,172 @@ mod tests {
             })
             .unwrap();
         assert_eq!(found, vec![vec!["c__age".to_string()]]);
+    }
+
+    #[tokio::test]
+    async fn shortest_path_prunes_unread_hop_columns_below_it() {
+        let edges = super::super::tests::edge_stream(vec![Some(10)], vec![Some(20)]);
+        let adjacency = Neighbors::directed(Arc::new(
+            Adjacency::build(edges, "src", "dst").await.unwrap(),
+        ));
+        let spec = crate::shortest_path::ShortestPathSpec {
+            source_column: "a__id".into(),
+            target_column: "b__id".into(),
+            direction: crate::shortest_path::SearchDirection::Outgoing,
+            min_hops: 1,
+            max_hops: 3,
+            all: false,
+            length_column: "p__len".into(),
+            nodes_column: "p__nodes".into(),
+            edge_source: "src".into(),
+            edge_target: "dst".into(),
+        };
+
+        // CSR variant: returning only p__len prunes b__name, b__age, and p__nodes.
+        let sp = crate::shortest_path::ShortestPathNode::try_new(
+            hop_to_b().await,
+            None,
+            Some(adjacency),
+            spec.clone(),
+        )
+        .unwrap();
+        let plan = pruned(project(extension(sp), &["p__len"]));
+        assert_eq!(hop_columns(&plan), ["b__id"]);
+        let sp_schema = plan.inputs()[0].schema().field_names();
+        assert_eq!(sp_schema, ["a__id", "b__id", "p__len"]);
+
+        // Edge-scan variant: keeps only src and dst from the edge scan, while pruning b__name/b__age.
+        let edge_scan = LogicalPlanBuilder::empty(false)
+            .project(vec![
+                lit(1_i64).alias("src"),
+                lit(2_i64).alias("dst"),
+                lit("extra").alias("weight"),
+            ])
+            .unwrap()
+            .build()
+            .unwrap();
+        let sp_scan = crate::shortest_path::ShortestPathNode::try_new(
+            hop_to_b().await,
+            Some(edge_scan),
+            None,
+            spec,
+        )
+        .unwrap();
+        let len_col = UserDefinedLogicalNodeCore::schema(&sp_scan).fields().len() - 2;
+        let needed = UserDefinedLogicalNodeCore::necessary_children_exprs(&sp_scan, &[len_col]);
+        let sp_in0 = UserDefinedLogicalNodeCore::inputs(&sp_scan)[0].schema();
+        assert_eq!(
+            needed,
+            Some(vec![
+                vec![
+                    sp_in0.index_of_column_by_name(None, "a__id").unwrap(),
+                    sp_in0.index_of_column_by_name(None, "b__id").unwrap(),
+                ],
+                vec![0, 1],
+            ])
+        );
+        let plan = pruned(project(extension(sp_scan), &["p__len"]));
+        assert_eq!(hop_columns(&plan), ["b__id"]);
+    }
+
+    #[tokio::test]
+    async fn path_match_prunes_unread_hop_columns_and_keeps_inventory_scans() {
+        let people_rows = people();
+        let node_schema = people_rows.schema.clone();
+        let edge_schema = Arc::new(arrow::datatypes::Schema::new(vec![
+            Field::new("src", DataType::Int64, false),
+            Field::new("dst", DataType::Int64, false),
+            Field::new("since", DataType::Int64, true),
+        ]));
+        let node_scan = LogicalPlanBuilder::empty(false)
+            .project(vec![
+                lit(1_i64).alias("id"),
+                lit("alice").alias("name"),
+                lit(30_i64).alias("age"),
+            ])
+            .unwrap()
+            .build()
+            .unwrap();
+        let edge_scan = LogicalPlanBuilder::empty(false)
+            .project(vec![
+                lit(1_i64).alias("src"),
+                lit(2_i64).alias("dst"),
+                lit(2020_i64).alias("since"),
+            ])
+            .unwrap()
+            .build()
+            .unwrap();
+        let spec = crate::path_match::PathSpec {
+            variable: Some("p".into()),
+            node_values: false,
+            nodes: vec![crate::path_inventory::NodeSource {
+                label: "Person".into(),
+                id: "id".into(),
+                schema: node_schema,
+            }],
+            edges: vec![crate::path_inventory::EdgeSource {
+                label: "KNOWS".into(),
+                table: "knows".into(),
+                source_label: 0,
+                target_label: 0,
+                source_id: "src".into(),
+                target_id: "dst".into(),
+                schema: edge_schema,
+                rows: None,
+            }],
+            bindings: vec![
+                crate::path_match::Binding {
+                    variable: "b".into(),
+                    label: 0,
+                    id_column: "b__id".into(),
+                },
+                crate::path_match::Binding {
+                    variable: "c".into(),
+                    label: 0,
+                    id_column: "c__id".into(),
+                },
+            ],
+            steps: vec![crate::path_match::Step {
+                types: vec![0],
+                direction: crate::ast::RelationshipDirection::Outgoing,
+                min: 1,
+                max: 2,
+                relationship: None,
+            }],
+            shortest: None,
+            csr: None,
+            reversed: false,
+        };
+        let node = crate::path_match::PathMatchNode::try_new(
+            vec![hop_to_b().await, node_scan, edge_scan],
+            spec,
+            Default::default(),
+            &[HashMap::new(), HashMap::new(), HashMap::new()],
+            None,
+            false,
+        )
+        .unwrap();
+        let p_col = UserDefinedLogicalNodeCore::schema(&node)
+            .index_of_column_by_name(None, "p")
+            .unwrap();
+        // Driving input keeps only b__id; inventory scans keep all 3 of their columns.
+        let needed = UserDefinedLogicalNodeCore::necessary_children_exprs(&node, &[p_col]).unwrap();
+        assert_eq!(needed.len(), 3);
+        let pm_in0 = UserDefinedLogicalNodeCore::inputs(&node)[0].schema();
+        assert_eq!(
+            needed[0],
+            vec![pm_in0.index_of_column_by_name(None, "b__id").unwrap()]
+        );
+        assert_eq!(needed[1], vec![0, 1, 2]);
+        assert_eq!(needed[2], vec![0, 1, 2]);
+
+        let plan = pruned(project(extension(node), &["p"]));
+        assert_eq!(hop_columns(&plan), ["b__id"]);
+        // PathMatchNode rebuilt its schema after its driving input narrowed.
+        let pm_fields = plan.inputs()[0].schema().field_names();
+        assert!(!pm_fields.iter().any(|f| f == "b__name" || f == "b__age"));
+        assert!(pm_fields.iter().any(|f| f == "b__id"));
+        assert!(pm_fields.iter().any(|f| f == "p"));
     }
 
     fn lookups_here(node: &LogicalPlan) -> Option<Vec<String>> {

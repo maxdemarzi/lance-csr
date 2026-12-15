@@ -12,9 +12,12 @@ a hub's degree, ...) that a good plan keeps close to its ideal; the checklist in
 
 Every query runs in its own process, so its peak memory is its own. The child checks
 that the plan reaches the operator the query is meant to exercise, then times warm
-runs. Queries that share a `check` key must give the same answer.
+runs. New fixtures add twelve timed queries after the historical cases. Request
+the remaining groups explicitly with --group liveness, --group identity,
+--group nullable or --group pair_projection. The untimed suite runs all groups.
+Queries that share a `check` key must give the same answer.
 
-    uv run --no-project --with pylance==14.0.3 --with numpy==2.5.4 --with <wheel> \\
+    uv run --no-project --with pylance==15.0.0 --with numpy==2.5.4 --with <wheel> \\
         python benchmarks/shapes.py generate --out /tmp/shapes --size small
     uv run ... python benchmarks/shapes.py run --data /tmp/shapes --mode memory \\
         --label main --results /tmp/shapes-runs
@@ -133,7 +136,9 @@ def generate(out: Path, size: str, seed: int) -> dict:
     for name, table in [("account", accounts), ("t", t), ("s", s)]:
         write(table, out / f"{name}.lance")
 
+    write_multigraph(out)
     meta = {
+        "multigraph": True,
         "size": size,
         "seed": seed,
         "accounts": n,
@@ -142,6 +147,7 @@ def generate(out: Path, size: str, seed: int) -> dict:
         "anchor_name": f"acct{rank[anchor]}",
         "levels": SIZES[size]["levels"],
         "ring": write_ring(out, SIZES[size]["levels"]),
+        "citation_documents": write_citations(out, n),
     }
     (out / "meta.json").write_text(json.dumps(meta, indent=2))
     return meta
@@ -151,6 +157,25 @@ def write(table, path: Path) -> None:
     import lance
 
     lance.write_dataset(table, path, mode="overwrite" if path.exists() else "create")
+
+
+def write_citations(out: Path, n: int) -> int:
+    """Two source tables share every key. Each cites a document on a different page."""
+    import numpy as np
+    import pyarrow as pa
+
+    keys = np.arange(n, dtype=np.int64)
+    documents = max(1, n // 64)
+    write(pa.table({"k": np.arange(documents, dtype=np.int64)}), out / "document.lance")
+    for offset, label in enumerate(("entity", "conflict")):
+        write(
+            pa.table({"k": keys, "record": 2 * keys + offset}), out / f"{label}.lance"
+        )
+        citations = pa.table(
+            {"src": keys, "dst": keys % documents, "page": keys % 20 + 1 + offset}
+        )
+        write(citations, out / f"{label}_citations.lance")
+    return documents
 
 
 def write_ring(out: Path, levels: list[int]) -> dict:
@@ -208,6 +233,249 @@ def write_ring(out: Path, levels: list[int]) -> dict:
     return info
 
 
+def write_multigraph(out: Path) -> None:
+    """Disjoint components make each expected path count independently checkable."""
+    import pyarrow as pa
+
+    write(
+        pa.table({"id": list(range(80)), "note": [note(i) for i in range(80)]}),
+        out / "vertex.lance",
+    )
+    edges = {
+        "arc": [(0, 1)] * 3
+        + [
+            (2, 2),
+            (3, 4),
+            (4, 5),
+            (5, 3),
+            (7, 6),
+            (8, 9),
+            (8, 9),
+            (8, 10),
+            (9, 11),
+            (10, 11),
+        ]
+        + [(i, 12) for i in range(16, 72)],
+        "link": [(9, 13), (10, 14)],
+    }
+    for name, pairs in edges.items():
+        write(
+            pa.table({"src": [a for a, b in pairs], "dst": [b for a, b in pairs]}),
+            out / f"{name}.lance",
+        )
+
+
+def note(i):
+    return str(i).ljust(NOTE_BYTES, "x")
+
+
+def extra_groups():
+    """Each expected tuple represents one row, including duplicate occurrences."""
+    live = "MATCH p = (a:V {id:0})-[:ARC]->(b:V)<-[:ARC]-(a) "
+    diamond = "MATCH p = (a:V {id:8})-[:ARC*1..2]->(b:V) "
+    exists = "EXISTS { MATCH (b)-[:ARC]->(c:V) WHERE length(p) = 1 }"
+    optional = "MATCH (a:V) WHERE a.id IN [8,11] OPTIONAL MATCH (a)-[:ARC]->(b:V) "
+    paths = [(8, 9), (8, 9), (8, 10), (8, 9, 11), (8, 9, 11), (8, 10, 11)]
+    groups = []
+
+    def group(name, timed, cases, graph="multigraph"):
+        queries = []
+        for key, query, rows in cases:
+            queries.append({**q(key, query, graph), "expected": rows, "timed": timed})
+        groups.append({"group": name, "headlines": [], "queries": queries})
+
+    group(
+        "liveness",
+        False,
+        [
+            ("path_unread", live + "RETURN count(*) AS n", [(6,)]),
+            (
+                "path_length_guard",
+                live + "WHERE length(p)=2 RETURN count(*) AS n",
+                [(6,)],
+            ),
+            (
+                "path_alias",
+                live + "WITH p AS route RETURN length(route) AS n",
+                [(2,)] * 6,
+            ),
+        ],
+    )
+    group(
+        "identity",
+        False,
+        [
+            ("parallel_return", live + "RETURN nodes(p) AS ids", [([0, 1, 0],)] * 6),
+            (
+                "single_loop",
+                "MATCH p = (a:V {id:2})-[:ARC*1..2]->(a) RETURN length(p) AS n",
+                [(1,)],
+            ),
+            (
+                "split_cycle",
+                "MATCH p = (a:V {id:3})-[:ARC*1..2]->(b:V)-[:ARC*1..2]->(a) RETURN "
+                "b.id AS id",
+                [(4,), (5,)],
+            ),
+        ],
+    )
+    group(
+        "shortest",
+        True,
+        [
+            (
+                "reverse_only",
+                "MATCH p = shortestPath((a:V {id:6})-[:ARC*1..3]-(b:V {id:7})) "
+                "RETURN nodes(p) AS ids",
+                [([6, 7],)],
+            ),
+            (
+                "diamond_all",
+                "MATCH p = allShortestPaths((a:V {id:8})-[:ARC*1..3]->(b:V "
+                "{id:11})) RETURN nodes(p) AS ids",
+                [(list(p),) for p in paths[3:]],
+            ),
+            (
+                "shared_target",
+                "MATCH (a:V), (b:V {id:12}) WHERE a.id >= 16 MATCH p = "
+                "shortestPath((a)-[:ARC*1..3]->(b)) RETURN a.id AS id, length(p) "
+                "AS n",
+                [(i, 1) for i in range(16, 72)],
+            ),
+        ],
+    )
+    group(
+        "correlated",
+        True,
+        [
+            (
+                "outer_return",
+                diamond + f"RETURN {exists} AS v",
+                [(True,)] * 3 + [(False,)] * 3,
+            ),
+            (
+                "outer_case",
+                diamond + f"RETURN CASE WHEN {exists} THEN 1 ELSE 0 END AS v",
+                [(1,)] * 3 + [(0,)] * 3,
+            ),
+            (
+                "outer_filter",
+                diamond + f"WHERE {exists} RETURN b.id AS id",
+                [(9,), (9,), (10,)],
+            ),
+        ],
+    )
+    group(
+        "nullable",
+        False,
+        [
+            (
+                "optional_rebind",
+                optional + "WHERE b.id = $target RETURN a.id AS src,b.id AS dst",
+                [(8, 9), (8, 9), (11, None)],
+            ),
+            (
+                "optional_chain",
+                optional
+                + "OPTIONAL MATCH (b)-[:LINK]->(c:V) RETURN a.id AS src,c.id AS dst",
+                [(8, 13), (8, 13), (8, 14), (11, None)],
+            ),
+            (
+                "optional_count",
+                optional + "RETURN a.id AS src,count(b.id) AS n",
+                [(8, 3), (11, 0)],
+            ),
+        ],
+    )
+    group(
+        "compound",
+        True,
+        [
+            (
+                "mixed_steps",
+                "MATCH (:V {id:8})-[:ARC]->(:V)-[]->(c:V) RETURN c.id AS id",
+                [(11,)] * 3 + [(13,)] * 2 + [(14,)],
+            ),
+            (
+                "type_choice",
+                "MATCH (:V {id:8})-[:ARC|LINK*2..2]->(c:V) RETURN c.id AS id",
+                [(11,)] * 3 + [(13,)] * 2 + [(14,)],
+            ),
+            (
+                "bound_zero",
+                "MATCH (a:V {id:3}), (b:V {id:3}) MATCH p = (a)-[:ARC*0..3]->(b) "
+                "RETURN length(p) AS n",
+                [(0,), (3,)],
+            ),
+        ],
+    )
+    group(
+        "materialize",
+        True,
+        [
+            (
+                "length_only",
+                diamond + "RETURN length(p) AS n",
+                [(len(p) - 1,) for p in paths],
+            ),
+            (
+                "endpoint_notes",
+                diamond + "RETURN length(p) AS n,a.note AS first,b.note AS last",
+                [(len(p) - 1, note(8), note(p[-1])) for p in paths],
+            ),
+            (
+                "every_note",
+                diamond + "RETURN [x IN nodes(p) | x.note] AS notes",
+                [([note(i) for i in p],) for p in paths],
+            ),
+        ],
+    )
+    group(
+        "pair_projection",
+        False,
+        [
+            (
+                "citation_list",
+                "MATCH (s:Entity {k:0}) RETURN [(s)-[:CITED_IN]->(d:Document) | "
+                "d.k] AS docs",
+                [([0],)],
+            ),
+            (
+                "citation_exists",
+                "MATCH (s:Conflict {k:0}) RETURN EXISTS { MATCH "
+                "(s)-[:CITED_IN]->(:Document {k:0}) } AS v",
+                [(True,)],
+            ),
+            (
+                "citation_label",
+                " UNION ALL ".join(
+                    f"MATCH (s:{label} {{k:0}})-[r:CITED_IN]->(:Document) "
+                    f"RETURN '{label}' AS kind,s.k AS k,sum(r.page) AS pages"
+                    for label in ("Entity", "Conflict")
+                ),
+                [("Entity", 0, 1), ("Conflict", 0, 2)],
+            ),
+        ],
+        "citations",
+    )
+    return groups
+
+
+def execute_checked(engine, spec):
+    query = spec["cypher"]
+    if spec["name"] == "optional_rebind":
+        for target, expected in [(9, spec["expected"]), (10, [(8, 10), (11, None)])]:
+            check_rows(engine.execute(query, {"target": target}), expected)
+        return engine.execute(query, {"target": 9})
+    return engine.execute(query)
+
+
+def check_rows(table, expected):
+    rows = list(zip(*(col.to_pylist() for col in table.columns), strict=True))
+    if sorted(rows, key=repr) != sorted(expected, key=repr):
+        raise AssertionError((rows, expected))
+
+
 def engine_for(data: Path, graph: str, mode: str, use_csr: bool):
     import lance
     from lance_csr import CypherEngine, GraphConfig
@@ -219,6 +487,25 @@ def engine_for(data: Path, graph: str, mode: str, use_csr: bool):
         tables = {"Account": "account", "T": "t", "S": "s"}
         for rel in ("T", "S"):
             builder = builder.rel_table(rel, "Account", "Account", "src", "dst")
+    elif graph == "multigraph":
+        builder = builder.node_table("V", "id")
+        tables = {"V": "vertex", "ARC": "arc", "LINK": "link"}
+        for rel in ("ARC", "LINK"):
+            builder = builder.rel_table(rel, "V", "V", "src", "dst")
+    elif graph in ("citations", "citations_reference"):
+        builder = builder.node_table("Document", "k")
+        tables = {"Document": "document"}
+        for label in ("Entity", "Conflict"):
+            table = f"{label.lower()}_citations"
+            builder = builder.node_table(label, "k")
+            if graph == "citations":
+                builder = builder.rel_table(
+                    "CITED_IN", label, "Document", "src", "dst", table=table
+                )
+            else:
+                builder = builder.rel_table(table, label, "Document", "src", "dst")
+            tables[label] = label.lower()
+            tables[table] = table
     else:
         builder = builder.node_table("Ring", "id")
         tables = {"Ring": "ring"}
@@ -609,6 +896,49 @@ def groups(meta: dict) -> list[dict]:
             "queries": untyped,
         },
     ]
+    # Older fixtures contain only the account and ring graphs.
+    if "citation_documents" in meta:
+
+        def citation_query(kind, returned_type):
+            return (
+                f"MATCH (s)-[r:{kind}]->(:Document {{k: 0}}) "
+                f"RETURN s.record AS record, r.page AS page, {returned_type} AS kind"
+            )
+
+        reference = " UNION ALL ".join(
+            citation_query(kind, "'CITED_IN'")
+            for kind in ("entity_citations", "conflict_citations")
+        )
+        result.append(
+            {
+                "group": "citations",
+                "catches": "One relationship type over two pairs with overlapping keys",
+                "headlines": [
+                    (
+                        "two pairs / explicit union",
+                        ["citation_pairs"],
+                        ["citation_union"],
+                        "about 1",
+                    )
+                ],
+                "queries": [
+                    q(
+                        "citation_pairs",
+                        citation_query("CITED_IN", "type(r)"),
+                        "citations",
+                        check="citations",
+                    ),
+                    q(
+                        "citation_union",
+                        reference,
+                        "citations_reference",
+                        check="citations",
+                    ),
+                ],
+            }
+        )
+    if meta.get("multigraph"):
+        result.extend(extra_groups())
     names = [spec["name"] for group in result for spec in group["queries"]]
     assert len(names) == len(set(names)), "query names must be unique"
     return result
@@ -652,12 +982,23 @@ def child(data: Path, mode: str, name: str, timed: bool = True) -> dict:
     meta = json.loads((data / "meta.json").read_text())
     spec = next(s for g in groups(meta) for s in g["queries"] if s["name"] == name)
     engine = engine_for(data, spec["graph"], mode, spec["csr"])
-    plan = engine.explain(spec["cypher"])
+    params = {"target": 9} if name == "optional_rebind" else None
+    plan = (
+        engine.explain(spec["cypher"], params)
+        if params
+        else engine.explain(spec["cypher"])
+    )
+    if params:
+        check_rows(execute_checked(engine, spec), spec["expected"])
     op = spec["operator"]
     plan_ok = op is None or (op[1:] not in plan if op.startswith("!") else op in plan)
     before = peak_bytes()
     start = time.perf_counter()
-    table = engine.execute(spec["cypher"])
+    table = (
+        engine.execute(spec["cypher"], params)
+        if params
+        else engine.execute(spec["cypher"])
+    )
     warm = time.perf_counter() - start
     times: list[float] = []
     # At least 5 runs; up to 50 or 2 s for fast queries; stop after 10 s for slow ones.
@@ -665,10 +1006,15 @@ def child(data: Path, mode: str, name: str, timed: bool = True) -> dict:
     # on `main` can't stretch a run past a few minutes.
     while timed and (len(times) < 5 or (sum(times) < 2 and len(times) < 50)):
         start = time.perf_counter()
-        engine.execute(spec["cypher"])
+        if params:
+            engine.execute(spec["cypher"], params)
+        else:
+            engine.execute(spec["cypher"])
         times.append(time.perf_counter() - start)
         if sum(times) > 10:
             break
+    if "expected" in spec:
+        check_rows(table, spec["expected"])
     times = times or [warm]
     return {
         "rows": table.num_rows,
@@ -713,6 +1059,8 @@ def spawn(args: list[str], timeout: float) -> dict:
 
 
 def run(data: Path, mode: str, label: str, results: Path, timeout: float, only) -> int:
+    import inspect
+
     import lance_csr
 
     meta = json.loads((data / "meta.json").read_text())
@@ -723,7 +1071,17 @@ def run(data: Path, mode: str, label: str, results: Path, timeout: float, only) 
         "machine": f"{platform.platform()}, {platform.processor()}",
         "started": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "graph": {
-            k: meta[k] for k in ("size", "seed", "accounts", "t_edges", "levels")
+            k: meta[k]
+            for k in (
+                "size",
+                "seed",
+                "accounts",
+                "t_edges",
+                "levels",
+                "citation_documents",
+                "multigraph",
+            )
+            if k in meta
         },
         "index": {
             g: spawn(["index", "--data", str(data), "--graph", g], timeout)
@@ -732,10 +1090,17 @@ def run(data: Path, mode: str, label: str, results: Path, timeout: float, only) 
         "queries": {},
     }
     print(f"{label} {mode} {lance_csr.__file__}", flush=True)
+    # The same script benchmarks both wheels. Older wheels can run the explicit union.
+    has_pairs = (
+        "table"
+        in inspect.signature(lance_csr.GraphConfig.builder().rel_table).parameters
+    )
     for group in groups(meta):
         if only and group["group"] not in only:
             continue
         for spec in group["queries"]:
+            if not only and not spec.get("timed", True):
+                continue
             args = [
                 "child",
                 "--data",
@@ -745,11 +1110,19 @@ def run(data: Path, mode: str, label: str, results: Path, timeout: float, only) 
                 "--query",
                 spec["name"],
             ]
-            result = spawn(args, timeout)
+            if spec["graph"] == "citations" and not has_pairs:
+                result = {"unavailable": "this build has no multi-pair registration"}
+            else:
+                result = spawn(args, timeout)
             out["queries"][spec["name"]] = {"group": group["group"], **result}
-            shown = result.get("error") or (
-                f"{result['median_ms']:9.2f} ms {result['peak_growth_mib']:7.1f} MiB"
-                + ("" if result["plan_ok"] else "  PLAN CHECK FAILED")
+            shown = (
+                result.get("unavailable")
+                or result.get("error")
+                or (
+                    f"{result['median_ms']:9.2f} ms "
+                    f"{result['peak_growth_mib']:7.1f} MiB"
+                    + ("" if result["plan_ok"] else "  PLAN CHECK FAILED")
+                )
             )
             print(f"{group['group']:13} {spec['name']:22} {shown}", flush=True)
     failures = check(meta, out["queries"])
@@ -769,7 +1142,7 @@ def check(meta: dict, results: dict) -> list[str]:
     for group in groups(meta):
         for spec in group["queries"]:
             r = results.get(spec["name"])
-            if r is None:
+            if r is None or "unavailable" in r:
                 continue
             if "error" in r:
                 # A timeout is a (very) slow result; any other error is a failure.
@@ -845,7 +1218,12 @@ def report(results: Path, base: str, head: str | None) -> None:
             + " |"
         )
         print("| --- |" + " ---: |" * (len(labels) * 2 + pair))
+        extra = {s["name"] for g in extra_groups() for s in g["queries"]}
+        separated = False
         for name, r in first["queries"].items():
+            if name in extra and not separated:
+                print("| **Additional shapes** |" + " |" * (len(labels) * 2 + pair))
+                separated = True
             ms = [t[lb].get(name) for lb in labels]
             peaks = [
                 max(

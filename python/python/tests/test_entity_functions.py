@@ -9,7 +9,7 @@ import pytest
 from lance_csr import CypherEngine, GraphConfig
 
 
-@pytest.fixture(params=[False, True], ids=["join", "csr"])
+@pytest.fixture(scope="module", params=[False, True], ids=["join", "csr"])
 def engine(request):
     config = (
         GraphConfig.builder()
@@ -90,6 +90,23 @@ def test_relationship_keys_with_alias(engine):
     ]
 
 
+def test_collect_typed_relationship(engine):
+    # A typed relationship has flat columns; collect(r) gathers its properties as maps.
+    (row,) = engine.execute(
+        "MATCH (:Person)-[r:KNOWS]->(:Person) RETURN collect(r) AS edges"
+    ).to_pylist()
+    assert sorted(row["edges"], key=lambda edge: edge["src"]) == [
+        {"src": 1, "dst": 2, "since": 2020},
+        {"src": 2, "dst": 3, "since": None},
+    ]
+    # An unmatched OPTIONAL relationship is skipped, as collect skips nulls.
+    rows = engine.execute(
+        "MATCH (p:Person) OPTIONAL MATCH (p)-[r:KNOWS]->() "
+        "RETURN p.person_id AS id, collect(r) AS edges ORDER BY id"
+    ).to_pylist()
+    assert [(row["id"], len(row["edges"])) for row in rows] == [(1, 1), (2, 1), (3, 0)]
+
+
 def test_relationship_label_keeps_the_typed_hop(engine):
     match = "MATCH (p:Person)-[r:KNOWS|VISITS]->() "
     ordinary = engine.explain(match + "RETURN p.person_id, r.src")
@@ -156,8 +173,8 @@ def test_entity_function_invalid_arguments(engine, query):
         engine.execute(query)
 
 
-@pytest.fixture(params=["arrow", "lance"])
-def interest_graph(request, tmp_path):
+@pytest.fixture(scope="module", params=["arrow", "lance"])
+def interest_graph(request, tmp_path_factory):
     builder = GraphConfig.builder().node_table("Entity", "id")
     tables = {"Entity": pa.table({"id": [1, 2, 3]})}
     for kind, src, fraction in [
@@ -175,11 +192,11 @@ def interest_graph(request, tmp_path):
                 "label": ["another property"],
             }
         )
-    sources = (
-        tables
-        if request.param == "arrow"
-        else {k: lance.write_dataset(v, tmp_path / k) for k, v in tables.items()}
-    )
+    if request.param == "arrow":
+        sources = tables
+    else:
+        root = tmp_path_factory.mktemp("entity_functions")
+        sources = {k: lance.write_dataset(v, root / k) for k, v in tables.items()}
     return builder.build(), sources
 
 

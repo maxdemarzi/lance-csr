@@ -48,10 +48,7 @@ pub fn build_graph_config(spec: GraphConfigSpec) -> napi::Result<GraphConfigInfo
             .iter_node_mappings()
             .map(|(name, _)| name.clone())
             .collect(),
-        relationship_types: config
-            .iter_relationship_mappings()
-            .map(|(_, mapping)| mapping.relationship_type.to_lowercase())
-            .collect(),
+        relationship_types: config.iter_relationship_types().cloned().collect(),
     })
 }
 
@@ -171,7 +168,14 @@ pub async fn cypher_query_execute_with_vector_rerank(
             let position = inputs.iter().position(|(name, _)| *name == label);
             let (_, dataset) = inputs.swap_remove(position.expect("label was found"));
             let nearest = lance_nearest(dataset, &search).await?;
-            inputs.push((label, Dataset::Arrow(nearest)));
+            let schema = nearest.schema();
+            inputs.push((
+                label,
+                Dataset::Arrow {
+                    schema,
+                    batches: vec![nearest],
+                },
+            ));
             let result = query
                 .execute(batches(inputs).await?, None)
                 .await

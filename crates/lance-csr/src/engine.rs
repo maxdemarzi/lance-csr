@@ -46,10 +46,10 @@ use lance::dataset::Dataset;
 use serde_json::Value as JsonValue;
 
 use crate::case_insensitive::EqIgnoreCase;
-use crate::config::GraphConfig;
+use crate::config::{GraphConfig, RelationshipMapping};
 use crate::csr_expand::{
     edge_changes, edge_changes_since, is_supported_id_type, Adjacency, AdjacencyCatalog,
-    CountCsrDegrees, CsrQueryPlanner, EdgeChanges, EdgeRows, NodeRows, PruneCsrTargetColumns,
+    AdjacencyScratch, CsrQueryPlanner, EdgeChanges, EdgeRows, NodeRows, PruneCsrTargetColumns,
     PushCsrTargetFilters,
 };
 use crate::csr_store;
@@ -76,9 +76,23 @@ pub enum EngineSource {
     /// In-memory Arrow data supplied by the caller. Treated as immutable: replacing
     /// it requires a new engine.
     Arrow(RecordBatch),
+    /// In-memory Arrow table split across batches, kept zero-copy without concatenating.
+    ArrowBatches {
+        schema: SchemaRef,
+        batches: Vec<RecordBatch>,
+    },
 }
 
 impl EngineSource {
+    /// Build an in-memory source from zero or more Arrow batches without concatenating.
+    pub fn from_batches(schema: SchemaRef, mut batches: Vec<RecordBatch>) -> Self {
+        batches.retain(|b| b.num_rows() > 0);
+        if batches.len() == 1 {
+            Self::Arrow(batches.pop().expect("len == 1"))
+        } else {
+            Self::ArrowBatches { schema, batches }
+        }
+    }
     /// Open a Lance dataset at `uri`, pinned to `version` (`None` means the latest).
     ///
     /// `storage_options` are kept so [`CypherEngine::checkout_latest`] can reopen the same
@@ -144,6 +158,15 @@ impl EngineSource {
                     exec_error(format!("Failed to create MemTable for {}: {}", name, e))
                 })?,
             ),
+            Self::ArrowBatches { schema, batches } => Arc::new(
+                MemTable::try_new(
+                    schema.clone(),
+                    memtable_partitions_from_batches(schema, batches),
+                )
+                .map_err(|e| {
+                    exec_error(format!("Failed to create MemTable for {}: {}", name, e))
+                })?,
+            ),
         })
     }
 
@@ -163,40 +186,9 @@ impl EngineSource {
                 "_rowaddr".to_string(),
             )),
             Self::Arrow(batch) => {
-                let schema = batch.schema();
-                let mut column = "__lance_csr_edge_ordinal".to_string();
-                while schema
-                    .fields()
-                    .iter()
-                    .any(|f| f.name().eq_ignore_ascii_case(&column))
-                {
-                    column.push('_');
-                }
-                let mut fields: Vec<arrow_schema::FieldRef> =
-                    schema.fields().iter().cloned().collect();
-                fields.push(Arc::new(arrow_schema::Field::new(
-                    &column,
-                    arrow_schema::DataType::UInt64,
-                    false,
-                )));
-                let mut columns = batch.columns().to_vec();
-                columns.push(Arc::new(arrow_array::UInt64Array::from_iter_values(
-                    0..batch.num_rows() as u64,
-                )));
-                let numbered = RecordBatch::try_new(
-                    Arc::new(arrow_schema::Schema::new_with_metadata(
-                        fields,
-                        schema.metadata().clone(),
-                    )),
-                    columns,
-                )
-                .map_err(|e| exec_error(format!("Failed to number edges of {}: {}", name, e)))?;
-                let table = MemTable::try_new(numbered.schema(), memtable_partitions(&numbered))
-                    .map_err(|e| {
-                        exec_error(format!("Failed to create MemTable for {}: {}", name, e))
-                    })?;
-                Ok((Arc::new(table), column))
+                occurrence_memtable(name, &batch.schema(), std::slice::from_ref(batch))
             }
+            Self::ArrowBatches { schema, batches } => occurrence_memtable(name, schema, batches),
         }
     }
 
@@ -204,7 +196,7 @@ impl EngineSource {
     pub fn lance_version(&self) -> Option<u64> {
         match self {
             Self::Lance { dataset, .. } => Some(dataset.manifest().version),
-            Self::Arrow(_) => None,
+            Self::Arrow(_) | Self::ArrowBatches { .. } => None,
         }
     }
 
@@ -213,12 +205,20 @@ impl EngineSource {
     fn same_data(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Lance { dataset: a, .. }, Self::Lance { dataset: b, .. }) => Arc::ptr_eq(a, b),
-            (Self::Arrow(a), Self::Arrow(b)) => {
-                a.num_columns() == b.num_columns()
-                    && a.columns()
+            (Self::Arrow(a), Self::Arrow(b)) => same_batch_data(a, b),
+            (
+                Self::ArrowBatches {
+                    batches: a_batches, ..
+                },
+                Self::ArrowBatches {
+                    batches: b_batches, ..
+                },
+            ) => {
+                a_batches.len() == b_batches.len()
+                    && a_batches
                         .iter()
-                        .zip(b.columns())
-                        .all(|(x, y)| x.to_data().ptr_eq(&y.to_data()))
+                        .zip(b_batches)
+                        .all(|(a, b)| same_batch_data(a, b))
             }
             _ => false,
         }
@@ -229,6 +229,9 @@ impl EngineSource {
         Arc::new(match self {
             Self::Lance { dataset, .. } => EdgeRows::from_lance(dataset.clone()),
             Self::Arrow(batch) => EdgeRows::from_batch(batch.clone()),
+            Self::ArrowBatches { schema, batches } => {
+                EdgeRows::from_batches(schema.clone(), batches.clone())
+            }
         })
     }
 
@@ -250,6 +253,9 @@ impl EngineSource {
                 stream.map(move |b| b.map_err(scan_error)).boxed()
             }
             Self::Arrow(batch) => futures::stream::iter([Ok(batch.clone())]).boxed(),
+            Self::ArrowBatches { batches, .. } => {
+                futures::stream::iter(batches.clone().into_iter().map(Ok)).boxed()
+            }
         })
     }
 
@@ -258,6 +264,7 @@ impl EngineSource {
         match self {
             Self::Lance { dataset, .. } => Arc::new(dataset.schema().into()),
             Self::Arrow(batch) => batch.schema(),
+            Self::ArrowBatches { schema, .. } => schema.clone(),
         }
     }
 
@@ -300,6 +307,11 @@ impl EngineSource {
                     .boxed()
             }
             Self::Arrow(batch) => futures::stream::iter([project(batch.clone())]).boxed(),
+            Self::ArrowBatches { batches, .. } => {
+                let projected: Vec<Result<RecordBatch>> =
+                    batches.iter().cloned().map(&project).collect();
+                futures::stream::iter(projected).boxed()
+            }
         })
     }
 
@@ -307,6 +319,7 @@ impl EngineSource {
     pub(crate) async fn num_rows(&self, name: &str) -> Result<usize> {
         Ok(match self {
             Self::Arrow(batch) => batch.num_rows(),
+            Self::ArrowBatches { batches, .. } => batches.iter().map(RecordBatch::num_rows).sum(),
             Self::Lance { dataset, .. } => dataset
                 .count_rows(None)
                 .await
@@ -315,7 +328,7 @@ impl EngineSource {
     }
 }
 
-/// CSR adjacency statistics for one relationship type; see [`CypherEngine::csr_stats`].
+/// CSR adjacency statistics for one relationship dataset; see [`CypherEngine::csr_stats`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct CsrStats {
     /// Live indexed edges (null endpoints are skipped).
@@ -373,10 +386,9 @@ pub struct NodeIndexStats {
 struct EngineState {
     sources: HashMap<String, EngineSource>,
     /// Unoptimized plan templates for this snapshot; `checkout_latest()` starts an empty cache.
-    /// These locks only guard cache edits and `Arc` swaps, so a poisoned guard is still safe to use.
-    plans: Mutex<VecDeque<CachedQuery>>,
+    plans: PlanCache<CypherQuery>,
     /// SQL plan templates for this snapshot, under the same rules.
-    sql_plans: Mutex<VecDeque<CachedSql>>,
+    sql_plans: PlanCache<(datafusion::logical_expr::LogicalPlan, bool)>,
     catalog: Arc<dyn GraphSourceCatalog>,
     context: SessionContext,
     /// CSR adjacencies by relationship table name, as written in the config; empty unless the
@@ -391,19 +403,40 @@ struct EngineState {
 /// Plan templates kept per snapshot.
 const PLAN_CACHE_ENTRIES: usize = 128;
 
-/// A small LRU of unoptimized plans. Values are bound after lookup, before optimization.
-struct CachedQuery {
-    text: String,
-    parameter_types: Vec<(String, u8)>,
-    query: CypherQuery,
+type ParameterTypes = Vec<(String, u8)>;
+type PlanCacheEntry<T> = (String, ParameterTypes, T);
+
+/// A small bounded LRU of unoptimized plan templates keyed by `(query_text, parameter_types)`.
+/// Values are bound after lookup, before optimization.
+/// The mutex only guards cache edits, so a poisoned guard is still safe to use.
+struct PlanCache<T>(Mutex<VecDeque<PlanCacheEntry<T>>>);
+
+impl<T> Default for PlanCache<T> {
+    fn default() -> Self {
+        Self(Mutex::new(VecDeque::new()))
+    }
 }
 
-/// An unoptimized SQL plan whose `$name` parameters are still placeholders.
-struct CachedSql {
-    text: String,
-    parameter_types: Vec<(String, u8)>,
-    plan: datafusion::logical_expr::LogicalPlan,
-    has_path_match: bool,
+impl<T: Clone> PlanCache<T> {
+    fn get(&self, text: &str, key: &[(String, u8)]) -> Option<T> {
+        let mut plans = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let index = plans
+            .iter()
+            .position(|(t, k, _)| t == text && k.as_slice() == key)?;
+        let entry = plans.remove(index).expect("index from position");
+        let value = entry.2.clone();
+        plans.push_back(entry);
+        Some(value)
+    }
+
+    fn insert(&self, text: &str, key: Vec<(String, u8)>, value: T) {
+        let mut plans = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        plans.retain(|(t, k, _)| t != text || *k != key);
+        if plans.len() == PLAN_CACHE_ENTRIES {
+            plans.pop_front();
+        }
+        plans.push_back((text.to_string(), key, value));
+    }
 }
 
 // Containers change expression shape; keep them on the uncached path.
@@ -435,7 +468,8 @@ fn configured_query(
 ) -> Result<CypherQuery> {
     let query = CypherQuery::new(text)?
         .with_config(config.clone())
-        .with_fan_out(state.fan_out());
+        .with_fan_out(state.fan_out())
+        .with_checked_sources();
     Ok(if use_csr {
         query.with_adjacency(state.adjacency_catalog())
     } else {
@@ -462,7 +496,7 @@ struct NodeIndexEntry {
     build_ms: f64,
 }
 
-/// Both-direction adjacencies for one relationship type, plus the source they came from.
+/// Both-direction adjacencies for one relationship dataset, plus the source they came from.
 #[derive(Clone)]
 struct CsrEntry {
     /// Dataset the adjacencies reflect; reused while it is the same snapshot.
@@ -699,7 +733,8 @@ fn same_lance_snapshot(a: &Dataset, b: &Dataset) -> bool {
         && a.manifest().timestamp_nanos == b.manifest().timestamp_nanos
 }
 
-/// Check that every configured id/endpoint column exists in its dataset.
+/// Check that every configured id/endpoint column exists in its dataset, and that the
+/// datasets of one relationship type have the same property columns.
 ///
 /// Labels and columns compare case-insensitively, matching the planner. Mappings
 /// without a dataset are left for query time, as before, so unused labels stay legal.
@@ -732,7 +767,95 @@ fn validate_sources(config: &GraphConfig, schemas: &HashMap<String, SchemaRef>) 
         check(mapping.table_name(), &mapping.source_id_field)?;
         check(mapping.table_name(), &mapping.target_id_field)?;
     }
+    check_pair_properties(config, |table| schema_for(table).cloned())
+}
+
+/// Check that the datasets of each relationship type with several pairs have the same
+/// property columns. Datasets `schema_for` has no schema for are not checked. Costs
+/// nothing when no type has several pairs.
+fn check_pair_properties(
+    config: &GraphConfig,
+    schema_for: impl Fn(&str) -> Option<SchemaRef>,
+) -> Result<()> {
+    if !config.has_multi_pair_relationships() {
+        return Ok(());
+    }
+    for rel_type in config.iter_relationship_types() {
+        let mappings = config.relationship_mappings_for_type(rel_type);
+        if mappings.len() < 2 {
+            continue;
+        }
+        let mut first: Option<(&RelationshipMapping, SchemaRef)> = None;
+        for mapping in mappings {
+            let Some(schema) = schema_for(mapping.table_name()) else {
+                continue;
+            };
+            match &first {
+                None => first = Some((mapping, schema)),
+                Some((other, other_schema)) => {
+                    check_same_properties((*other, other_schema), (mapping, &schema))?
+                }
+            }
+        }
+    }
     Ok(())
+}
+
+/// [`check_pair_properties`] for a query that runs without an engine. A dataset the catalog
+/// has no source for, or gives no columns for, is not checked: its schema is unknown.
+pub(crate) fn check_catalog_pair_properties(
+    config: &GraphConfig,
+    catalog: &dyn GraphSourceCatalog,
+) -> Result<()> {
+    check_pair_properties(config, |table| {
+        let schema = catalog.relationship_source(table)?.schema();
+        (!schema.fields().is_empty()).then_some(schema)
+    })
+}
+
+/// Check that two datasets of one relationship type have the same property columns: every
+/// column but each one's own endpoints, in any order, with the same names
+/// (case-insensitive) and Arrow types. Nullability may differ.
+fn check_same_properties(
+    (a, a_schema): (&RelationshipMapping, &SchemaRef),
+    (b, b_schema): (&RelationshipMapping, &SchemaRef),
+) -> Result<()> {
+    let properties = |mapping: &RelationshipMapping, schema: &SchemaRef| {
+        let mut columns: Vec<_> = schema
+            .fields()
+            .iter()
+            .filter(|f| {
+                !f.name().eq_ignore_case(&mapping.source_id_field)
+                    && !f.name().eq_ignore_case(&mapping.target_id_field)
+            })
+            // Unicode lowercase, as plans name columns; see `qualify_column`.
+            .map(|f| (f.name().to_lowercase(), f.data_type().clone()))
+            .collect();
+        columns.sort_by(|x, y| x.0.cmp(&y.0));
+        columns
+    };
+    let (left, right) = (properties(a, a_schema), properties(b, b_schema));
+    let same = left.len() == right.len()
+        && left
+            .iter()
+            .zip(&right)
+            .all(|(x, y)| x.0 == y.0 && x.1.equals_datatype(&y.1));
+    if same {
+        return Ok(());
+    }
+    let describe = |columns: &[(String, arrow_schema::DataType)]| {
+        let columns: Vec<_> = columns.iter().map(|(n, t)| format!("{n}: {t}")).collect();
+        columns.join(", ")
+    };
+    Err(config_error(format!(
+        "All datasets of relationship type '{}' must have the same property columns, but '{}' \
+         has [{}] and '{}' has [{}]",
+        a.relationship_type,
+        a.table_name(),
+        describe(&left),
+        b.table_name(),
+        describe(&right),
+    )))
 }
 
 /// Resolve `table_name` through `namespace` and open its dataset; returns the location, the
@@ -773,6 +896,30 @@ pub(crate) async fn open_namespace_table(
     Ok((location, storage_options, dataset))
 }
 
+/// Build a DataFusion [`SessionContext`] configured with the CSR query planner,
+/// logical optimizer rules (`PushCsrTargetFilters`, `PruneCsrTargetColumns`), and
+/// physical optimizer rules (`CrossJoinBuildRows`, `SpreadExpandInput`).
+pub(crate) fn build_session_context(target_partitions: Option<usize>) -> SessionContext {
+    let mut session_config = SessionConfig::new();
+    if let Some(partitions) = target_partitions {
+        session_config = session_config.with_target_partitions(partitions);
+    }
+    // The CSR planner only changes plans that contain CSR nodes, so install it always.
+    SessionContext::new_with_state(crate::spread_expand_input::install(
+        crate::cross_join_order::install(
+            SessionStateBuilder::new()
+                .with_default_features()
+                .with_config(session_config)
+                .with_query_planner(Arc::new(CsrQueryPlanner))
+                // Move target-only filters into CSR nodes first, so pruning can then drop
+                // the filter columns from the take.
+                .with_optimizer_rule(Arc::new(PushCsrTargetFilters))
+                .with_optimizer_rule(Arc::new(PruneCsrTargetColumns))
+                .build(),
+        ),
+    ))
+}
+
 /// Validate sources and register them in a fresh catalog and session context.
 /// `rebuild_deltas` rebuilds every CSR of `previous` that carries a delta.
 async fn build_engine_state(
@@ -782,23 +929,7 @@ async fn build_engine_state(
     previous: Option<&EngineState>,
     rebuild_deltas: bool,
 ) -> Result<EngineState> {
-    let mut session_config = SessionConfig::new();
-    if let Some(partitions) = options.target_partitions {
-        session_config = session_config.with_target_partitions(partitions);
-    }
-    // The CSR planner only changes plans that contain CSR nodes, so install it always.
-    let ctx = SessionContext::new_with_state(crate::cross_join_order::install(
-        SessionStateBuilder::new()
-            .with_default_features()
-            .with_config(session_config)
-            .with_query_planner(Arc::new(CsrQueryPlanner))
-            // Move target-only filters into CSR nodes first, so pruning can then drop
-            // the filter columns from the take.
-            .with_optimizer_rule(Arc::new(PushCsrTargetFilters))
-            .with_optimizer_rule(Arc::new(CountCsrDegrees))
-            .with_optimizer_rule(Arc::new(PruneCsrTargetColumns))
-            .build(),
-    ));
+    let ctx = build_session_context(options.target_partitions);
     let mut schemas = HashMap::new();
     let mut providers: HashMap<String, Arc<dyn TableProvider>> = HashMap::new();
 
@@ -816,18 +947,34 @@ async fn build_engine_state(
 
     validate_sources(config, &schemas)?;
     let (csr, node_index) = if options.use_csr {
-        // Node indexes scan while stored CSRs decode on the blocking pool.
-        futures::try_join!(
-            build_csr_entries(
+        if options.persist_csr == PersistCsr::Off {
+            // Without stored CSRs decoding on the blocking pool, running sequentially
+            // avoids overlapping node-index and CSR transient build buffers.
+            let node_index = build_node_index(config, &sources, previous).await?;
+            let csr = build_csr_entries(
                 config,
                 &sources,
                 &schemas,
                 previous,
                 rebuild_deltas,
                 options.persist_csr,
-            ),
-            build_node_index(config, &sources, previous),
-        )?
+            )
+            .await?;
+            (csr, node_index)
+        } else {
+            // Node indexes scan while stored CSRs decode on the blocking pool.
+            futures::try_join!(
+                build_csr_entries(
+                    config,
+                    &sources,
+                    &schemas,
+                    previous,
+                    rebuild_deltas,
+                    options.persist_csr,
+                ),
+                build_node_index(config, &sources, previous),
+            )?
+        }
     } else {
         (HashMap::new(), HashMap::new())
     };
@@ -865,8 +1012,8 @@ async fn build_engine_state(
     }
     Ok(EngineState {
         sources,
-        plans: Mutex::default(),
-        sql_plans: Mutex::default(),
+        plans: PlanCache::default(),
+        sql_plans: PlanCache::default(),
         catalog: Arc::new(catalog),
         context: ctx,
         csr,
@@ -886,6 +1033,7 @@ async fn build_node_index(
     previous: Option<&EngineState>,
 ) -> Result<HashMap<String, NodeIndexEntry>> {
     let mut entries = HashMap::new();
+    let mut pairs = Vec::new();
     for (_, mapping) in config.iter_node_mappings() {
         let label = &mapping.label;
         let Some(source) = sources
@@ -904,9 +1052,13 @@ async fn build_node_index(
         let started = std::time::Instant::now();
         let rows = match source {
             EngineSource::Lance { dataset, .. } => {
-                NodeRows::from_lance(dataset.clone(), &mapping.id_field).await?
+                NodeRows::from_lance_with_scratch(dataset.clone(), &mapping.id_field, &mut pairs)
+                    .await?
             }
             EngineSource::Arrow(batch) => NodeRows::from_batch(batch.clone(), &mapping.id_field)?,
+            EngineSource::ArrowBatches { schema, batches } => {
+                NodeRows::from_batches(schema.clone(), batches.clone(), &mapping.id_field)?
+            }
         };
         if let Some(rows) = rows {
             entries.insert(
@@ -931,18 +1083,85 @@ const MEMTABLE_BATCH_ROWS: usize = 8192;
 /// `RoundRobinBatch` repartitioning moves whole batches, so every operator that does
 /// not hash-repartition (such as `CsrExpandExec`) would run on one thread over all of
 /// it. Slicing shares the input's buffers; nothing is copied.
+fn same_batch_data(a: &RecordBatch, b: &RecordBatch) -> bool {
+    a.num_columns() == b.num_columns()
+        && a.columns()
+            .iter()
+            .zip(b.columns())
+            .all(|(x, y)| x.to_data().ptr_eq(&y.to_data()))
+}
+
+fn occurrence_memtable(
+    name: &str,
+    schema: &SchemaRef,
+    batches: &[RecordBatch],
+) -> Result<(Arc<dyn TableProvider>, String)> {
+    let mut column = "__lance_csr_edge_ordinal".to_string();
+    while schema
+        .fields()
+        .iter()
+        .any(|f| f.name().eq_ignore_ascii_case(&column))
+    {
+        column.push('_');
+    }
+    let mut fields: Vec<arrow_schema::FieldRef> = schema.fields().iter().cloned().collect();
+    fields.push(Arc::new(arrow_schema::Field::new(
+        &column,
+        arrow_schema::DataType::UInt64,
+        false,
+    )));
+    let out_schema = Arc::new(arrow_schema::Schema::new_with_metadata(
+        fields,
+        schema.metadata().clone(),
+    ));
+    let mut numbered = Vec::with_capacity(batches.len());
+    let mut offset = 0u64;
+    for batch in batches {
+        let len = batch.num_rows() as u64;
+        let mut columns = batch.columns().to_vec();
+        columns.push(Arc::new(arrow_array::UInt64Array::from_iter_values(
+            offset..offset + len,
+        )));
+        numbered.push(
+            RecordBatch::try_new(out_schema.clone(), columns)
+                .map_err(|e| exec_error(format!("Failed to number edges of {}: {}", name, e)))?,
+        );
+        offset += len;
+    }
+    let table = MemTable::try_new(
+        out_schema.clone(),
+        memtable_partitions_from_batches(&out_schema, &numbered),
+    )
+    .map_err(|e| exec_error(format!("Failed to create MemTable for {}: {}", name, e)))?;
+    Ok((Arc::new(table), column))
+}
+
 fn memtable_partitions(batch: &RecordBatch) -> Vec<Vec<RecordBatch>> {
+    memtable_partitions_from_batches(&batch.schema(), std::slice::from_ref(batch))
+}
+
+fn memtable_partitions_from_batches(
+    schema: &SchemaRef,
+    batches: &[RecordBatch],
+) -> Vec<Vec<RecordBatch>> {
     let partitions = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(1);
     let mut out = vec![Vec::new(); partitions];
-    let rows = batch.num_rows();
-    if rows == 0 {
-        return vec![vec![batch.clone()]];
+    let mut chunk_idx = 0usize;
+    for batch in batches {
+        let rows = batch.num_rows();
+        if rows == 0 {
+            continue;
+        }
+        for offset in (0..rows).step_by(MEMTABLE_BATCH_ROWS) {
+            let len = MEMTABLE_BATCH_ROWS.min(rows - offset);
+            out[chunk_idx % partitions].push(batch.slice(offset, len));
+            chunk_idx += 1;
+        }
     }
-    for (i, offset) in (0..rows).step_by(MEMTABLE_BATCH_ROWS).enumerate() {
-        let len = MEMTABLE_BATCH_ROWS.min(rows - offset);
-        out[i % partitions].push(batch.slice(offset, len));
+    if chunk_idx == 0 {
+        return vec![vec![RecordBatch::new_empty(schema.clone())]];
     }
     out.retain(|p| !p.is_empty());
     out
@@ -1002,7 +1221,7 @@ async fn build_key_statistics(
                 continue;
             };
             endpoints = Some((
-                mapping.relationship_type.to_lowercase(),
+                config.relationship_plan_type(mapping).to_lowercase(),
                 src.name().clone(),
                 dst.name().clone(),
             ));
@@ -1105,8 +1324,8 @@ async fn build_csr_entries(
 ) -> Result<HashMap<String, CsrEntry>> {
     // Types run concurrently so stored loads, which decode on the blocking pool, overlap.
     // Deltas and builds run on this task, where overlapping gains nothing and would blur
-    // each one's `build_ms`, so they take turns.
-    let one_at_a_time = futures::lock::Mutex::new(());
+    // each one's `build_ms`, so they take turns and reuse one scratch workspace.
+    let one_at_a_time = futures::lock::Mutex::new(AdjacencyScratch::default());
     let one_at_a_time = &one_at_a_time;
     // Collected first: a lazy `map` closure over borrows makes `checkout_latest()` lose `Send`.
     let entries: Vec<_> = config
@@ -1147,7 +1366,7 @@ async fn build_csr_entries(
                 }
             }
 
-            let _turn = one_at_a_time.lock().await;
+            let mut scratch = one_at_a_time.lock().await;
             if let Some(old) = previous_entry.filter(|_| !rebuild_deltas) {
                 if let Some(entry) = try_apply_csr_delta(old, source, src.name(), dst.name()).await
                 {
@@ -1158,24 +1377,20 @@ async fn build_csr_entries(
             // The one full build: the first, a `checkout_latest()` whose delta would pass the threshold,
             // and optimize_csr() (`rebuild_deltas`) all end here.
             let started = std::time::Instant::now();
-            // Two projected scans of the endpoint columns, one per direction.
-            let scan = || source.edge_stream(src.name(), dst.name());
+            // Single projected scan of the endpoint columns for both directions.
+            let stream = source.edge_stream(src.name(), dst.name()).await?;
             let address_column = match source {
                 EngineSource::Lance { .. } => Some("_rowaddr"),
-                EngineSource::Arrow(_) => None,
+                EngineSource::Arrow(_) | EngineSource::ArrowBatches { .. } => None,
             };
-            let outgoing = Adjacency::build_with_address_column(
-                scan().await?,
+            let expected_edges = source.num_rows(name).await.ok();
+            let (outgoing, incoming) = Adjacency::build_pair_with_scratch(
+                stream,
                 src.name(),
                 dst.name(),
                 address_column,
-            )
-            .await?;
-            let incoming = Adjacency::build_with_address_column(
-                scan().await?,
-                dst.name(),
-                src.name(),
-                address_column,
+                expected_edges,
+                &mut scratch,
             )
             .await?;
             let build_ms = started.elapsed().as_secs_f64() * 1e3;
@@ -1281,9 +1496,9 @@ impl CypherEngine {
     /// node index.
     ///
     /// # Errors
-    /// [`GraphError::ConfigError`] if `sources` is empty or a configured id/endpoint
-    /// column is missing; [`GraphError::ExecutionError`] if a dataset cannot be
-    /// registered or scanned.
+    /// [`GraphError::ConfigError`] if `sources` is empty, a configured id/endpoint column is
+    /// missing, or the datasets of one relationship type have different property columns;
+    /// [`GraphError::ExecutionError`] if a dataset cannot be registered or scanned.
     pub async fn new(
         config: GraphConfig,
         sources: HashMap<String, EngineSource>,
@@ -1366,17 +1581,8 @@ impl CypherEngine {
             .map(|(name, value)| (name.to_lowercase(), value))
             .collect();
         let key = use_cache.then(|| parameter_types(&parameters)).flatten();
-        if let Some(key) = &key {
-            let mut plans = state.plans.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some(index) = plans
-                .iter()
-                .position(|entry| entry.text == text && entry.parameter_types == *key)
-            {
-                let entry = plans.remove(index).expect("index from position");
-                let query = entry.query.clone().with_parameters(parameters);
-                plans.push_back(entry);
-                return Ok(query);
-            }
+        if let Some(cached) = key.as_ref().and_then(|k| state.plans.get(text, k)) {
+            return Ok(cached.with_parameters(parameters));
         }
         let mut query = configured_query(&self.config, self.options.use_csr, state, text)?
             .with_parameters(parameters);
@@ -1387,17 +1593,7 @@ impl CypherEngine {
                 .prepare_cached_plan(state.catalog.clone())
                 .unwrap_or(false)
             {
-                let mut plans = state.plans.lock().unwrap_or_else(PoisonError::into_inner);
-                plans
-                    .retain(|entry| entry.text != text || entry.parameter_types != parameter_types);
-                if plans.len() == PLAN_CACHE_ENTRIES {
-                    plans.pop_front();
-                }
-                plans.push_back(CachedQuery {
-                    text: text.to_string(),
-                    parameter_types,
-                    query: query.clone(),
-                });
+                state.plans.insert(text, parameter_types, query.clone());
             }
         }
         Ok(query)
@@ -1515,19 +1711,7 @@ impl CypherEngine {
         let key = use_cache.then(|| parameter_types(&params)).flatten();
         // A copy, so the function (which holds the snapshot) isn't registered in it.
         let ctx = SessionContext::new_with_state(state.context.state());
-        let cached = key.as_ref().and_then(|key| {
-            let mut plans = state
-                .sql_plans
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            let index = plans
-                .iter()
-                .position(|entry| entry.text == sql && entry.parameter_types == *key)?;
-            let entry = plans.remove(index).expect("index from position");
-            let template = (entry.plan.clone(), entry.has_path_match);
-            plans.push_back(entry);
-            Some(template)
-        });
+        let cached = key.as_ref().and_then(|k| state.sql_plans.get(sql, k));
         let (plan, refresh_sources) = match cached {
             Some(template) => template,
             None => {
@@ -1539,35 +1723,16 @@ impl CypherEngine {
                     refresh_sources = crate::path_match::has_path_match(&plan).map_err(|e| {
                         plan_error(format!("Failed to inspect cached SQL plan: {e}"))
                     })?;
-                    let mut plans = state
+                    state
                         .sql_plans
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner);
-                    if plans.len() == PLAN_CACHE_ENTRIES {
-                        plans.pop_front();
-                    }
-                    plans.push_back(CachedSql {
-                        text: sql.to_string(),
-                        parameter_types,
-                        plan: plan.clone(),
-                        has_path_match: refresh_sources,
-                    });
+                        .insert(sql, parameter_types, (plan.clone(), refresh_sources));
                 }
                 (plan, refresh_sources)
             }
         };
         let plan = match crate::query::scalar_values(&params) {
-            Some(values) => plan
-                .with_param_values(values)
-                .and_then(|plan| {
-                    if refresh_sources {
-                        crate::path_match::refresh_path_sources(plan)
-                    } else {
-                        Ok(plan)
-                    }
-                })
-                .map_err(|e| plan_error(format!("Failed to bind query parameters: {e}")))?,
-            _ => plan,
+            Some(values) => crate::query::bind_plan_parameters(plan, values, refresh_sources)?,
+            None => plan,
         };
         Ok(crate::query::planned_dataframe(ctx, plan))
     }
@@ -1628,6 +1793,28 @@ impl CypherEngine {
         vector_search.search(&candidates).await
     }
 
+    /// Build a replacement snapshot from `sources` and swap it in atomically.
+    /// Caller must hold `self.update_lock`.
+    async fn replace_state(
+        &self,
+        current: &EngineState,
+        sources: HashMap<String, EngineSource>,
+        rebuild_deltas: bool,
+    ) -> Result<Arc<EngineState>> {
+        let state = Arc::new(
+            build_engine_state(
+                &self.config,
+                sources,
+                &self.options,
+                Some(current),
+                rebuild_deltas,
+            )
+            .await?,
+        );
+        *self.state.write().unwrap_or_else(PoisonError::into_inner) = state.clone();
+        Ok(state)
+    }
+
     /// Move every Lance dataset to its latest version: the engine's counterpart of
     /// Lance's `Dataset::checkout_latest()`.
     ///
@@ -1653,9 +1840,7 @@ impl CypherEngine {
                 }
             }
         }
-        let state =
-            build_engine_state(&self.config, sources, &self.options, Some(&current), false).await?;
-        *self.state.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(state);
+        self.replace_state(&current, sources, false).await?;
         Ok(())
     }
 
@@ -1670,15 +1855,8 @@ impl CypherEngine {
     pub async fn optimize_csr(&self) -> Result<()> {
         let _updating = self.update_lock.lock().await;
         let current = self.snapshot();
-        let state = build_engine_state(
-            &self.config,
-            current.sources.clone(),
-            &self.options,
-            Some(&current),
-            true,
-        )
-        .await?;
-        *self.state.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(state);
+        self.replace_state(&current, current.sources.clone(), true)
+            .await?;
         Ok(())
     }
 
@@ -1714,7 +1892,18 @@ impl CypherEngine {
         Ok(deleted)
     }
 
+    fn csr_name(&self, mapping: &RelationshipMapping) -> String {
+        if self.config.relationship_plan_type(mapping) == mapping.relationship_type {
+            mapping.relationship_type.clone()
+        } else {
+            format!("{} ({})", mapping.relationship_type, mapping.table_name())
+        }
+    }
+
     /// CSR adjacency statistics per relationship type (experimental, `use_csr`).
+    ///
+    /// A type that connects several pairs of node tables has one entry per pair, keyed
+    /// `TYPE (dataset)`, since each pair has its own dataset, CSR and version.
     ///
     /// An identical map after `checkout_latest()` means the snapshot itself was unchanged.
     pub fn csr_stats(&self) -> HashMap<String, CsrStats> {
@@ -1734,13 +1923,14 @@ impl CypherEngine {
                     build_ms: entry.build_ms,
                     store_error: entry.store_error.clone(),
                 };
-                Some((mapping.relationship_type.clone(), stats))
+                Some((self.csr_name(mapping), stats))
             })
             .collect()
     }
 
     /// Relationship types that `use_csr` left without a CSR, each with a message that names
-    /// its endpoint column types. Their hops use hash joins. Empty without `use_csr`.
+    /// its endpoint column types. Their hops use hash joins. Empty without `use_csr`. Keyed as
+    /// [`csr_stats`](Self::csr_stats) is, so one pair of a type can be listed here and another there.
     pub fn csr_skipped(&self) -> HashMap<String, String> {
         if !self.options.use_csr {
             return HashMap::new();
@@ -1750,7 +1940,7 @@ impl CypherEngine {
             .iter_relationship_mappings()
             .filter(|(_, mapping)| !state.csr.contains_key(mapping.table_name()))
             .filter_map(|(_, mapping)| {
-                let rel_type = &mapping.relationship_type;
+                let rel_type = self.csr_name(mapping);
                 let (_, source) = state
                     .sources
                     .iter()
@@ -1771,7 +1961,7 @@ impl CypherEngine {
                     endpoint(&mapping.source_id_field),
                     endpoint(&mapping.target_id_field),
                 );
-                Some((rel_type.clone(), message))
+                Some((rel_type, message))
             })
             .collect()
     }
@@ -1895,9 +2085,7 @@ impl CypherEngine {
         .await?;
         let mut sources = current.sources.clone();
         sources.extend(updated);
-        let state =
-            build_engine_state(&self.config, sources, &self.options, Some(&current), false).await?;
-        *self.state.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(state);
+        self.replace_state(&current, sources, false).await?;
         Ok(())
     }
 
@@ -1958,10 +2146,7 @@ impl CypherEngine {
                 *dataset = Arc::new(latest);
             }
         }
-        let state =
-            build_engine_state(&self.config, sources, &self.options, Some(&current), false).await?;
-        let state = Arc::new(state);
-        *self.state.write().unwrap_or_else(PoisonError::into_inner) = state.clone();
+        let state = self.replace_state(&current, sources, false).await?;
 
         for (name, source) in &state.sources {
             let EngineSource::Lance { dataset, .. } = source else {
@@ -2143,6 +2328,49 @@ mod tests {
         }
     }
 
+    #[test]
+    fn pairs_need_the_same_properties() {
+        use DataType::{Int64, Utf8};
+        let schema = |endpoints: [&str; 2], properties: &[(&str, DataType)], nullable| {
+            let mut fields = endpoints
+                .map(|name| Field::new(name, Int64, false))
+                .to_vec();
+            fields.extend(
+                properties
+                    .iter()
+                    .map(|(name, ty)| Field::new(*name, ty.clone(), nullable)),
+            );
+            Arc::new(Schema::new(fields))
+        };
+        let person = RelationshipMapping::new("R", "src", "dst");
+        let company = RelationshipMapping::new("R", "company", "city");
+        let left = schema(["src", "dst"], &[("since", Int64), ("Älter", Utf8)], false);
+        let cases = [
+            (
+                "case and column order",
+                vec![("älter", Utf8), ("SINCE", Int64)],
+                true,
+            ),
+            ("missing", vec![("since", Int64)], false),
+            (
+                "extra",
+                vec![("since", Int64), ("Älter", Utf8), ("note", Utf8)],
+                false,
+            ),
+            ("wrong type", vec![("since", Utf8), ("Älter", Utf8)], false),
+            (
+                "other pair's endpoint is a property",
+                vec![("since", Int64), ("Älter", Utf8), ("src", Int64)],
+                false,
+            ),
+        ];
+        for (case, properties, same) in cases {
+            let right = schema(["Company", "CITY"], &properties, true);
+            let result = check_same_properties((&person, &left), (&company, &right));
+            assert_eq!(result.is_ok(), same, "{case}: {result:?}");
+        }
+    }
+
     #[tokio::test]
     async fn csr_skipped_names_non_integer_endpoints() {
         let config = GraphConfig::builder()
@@ -2271,12 +2499,12 @@ mod tests {
                         int_column(&batch, "value")
                     };
                     assert_eq!(values, expected, "{query} with t={target}");
-                    let plans = snapshot.plans.lock().unwrap();
+                    let plans = snapshot.plans.0.lock().unwrap();
                     let entry = plans
                         .iter()
-                        .find(|entry| entry.text == query)
+                        .find(|(t, _, _)| t == query)
                         .unwrap_or_else(|| panic!("missing cached template for {query}"));
-                    assert_eq!(entry.query.parameters()["t"], JsonValue::from(2), "{query}");
+                    assert_eq!(entry.2.parameters()["t"], JsonValue::from(2), "{query}");
                 }
             }
             let sql = "SELECT g.target FROM GRAPH_TABLE (
@@ -2288,7 +2516,7 @@ mod tests {
                 let batch = engine.sql(sql, params).await.unwrap();
                 assert_eq!(int_column(&batch, "target"), expected);
             }
-            assert_eq!(snapshot.sql_plans.lock().unwrap().len(), 1);
+            assert_eq!(snapshot.sql_plans.0.lock().unwrap().len(), 1);
         }
     }
 
@@ -2298,7 +2526,7 @@ mod tests {
             .await
             .unwrap();
         let snapshot = engine.snapshot();
-        let cached = || snapshot.plans.lock().unwrap().len();
+        let cached = || snapshot.plans.0.lock().unwrap().len();
         let text = "MATCH (p:Person) WHERE p.id = $value RETURN p.id";
         for value in [1, 2, 3] {
             let params = HashMap::from([("value".to_string(), JsonValue::from(value))]);
@@ -2307,7 +2535,7 @@ mod tests {
             // The retained template keeps its first parameters: later calls looked it
             // up and rebound values rather than replacing the entry.
             assert_eq!(
-                snapshot.plans.lock().unwrap()[0].query.parameters()["value"],
+                snapshot.plans.0.lock().unwrap()[0].2.parameters()["value"],
                 JsonValue::from(1)
             );
         }
@@ -2347,10 +2575,11 @@ mod tests {
         assert_eq!(cached(), PLAN_CACHE_ENTRIES);
         assert!(snapshot
             .plans
+            .0
             .lock()
             .unwrap()
             .iter()
-            .all(|e| e.text != text));
+            .all(|(t, _, _)| t != text));
 
         // Cached and uncached plans return the same rows.
         let params = || HashMap::from([("value".to_string(), JsonValue::from(2))]);
@@ -2361,7 +2590,7 @@ mod tests {
 
         // `checkout_latest()` publishes a new snapshot with an empty cache; the old one is untouched.
         engine.checkout_latest().await.unwrap();
-        assert!(engine.snapshot().plans.lock().unwrap().is_empty());
+        assert!(engine.snapshot().plans.0.lock().unwrap().is_empty());
         assert_eq!(cached(), PLAN_CACHE_ENTRIES);
     }
 
@@ -2774,6 +3003,266 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn restore_restores_deleted_edges_on_checkout_and_stored_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let people_uri = dir.path().join("person.lance").display().to_string();
+        let knows_uri = dir.path().join("knows.lance").display().to_string();
+        write_people(&people_uri, (0..40).collect(), WriteMode::Create).await;
+
+        // 5 fragments of 40 edges each, with unique `since` property and parallel edges.
+        let schema = Arc::new(arrow_schema::Schema::new(vec![
+            arrow_schema::Field::new("src", arrow_schema::DataType::Int64, false),
+            arrow_schema::Field::new("dst", arrow_schema::DataType::Int64, false),
+            arrow_schema::Field::new("since", arrow_schema::DataType::Int64, false),
+        ]));
+        let mut src_vals: Vec<i64> = (0..190).map(|i| i % 40).collect();
+        let mut dst_vals: Vec<i64> = (0..190).map(|i| (i * 7 + 1) % 40).collect();
+        // Duplicate edges in fragment 4 (since 190..200) and duplicate (3, 4) in fragment 0.
+        src_vals[3] = 3;
+        dst_vals[3] = 4;
+        src_vals[4] = 3;
+        dst_vals[4] = 4;
+        src_vals.extend(0..10);
+        dst_vals.extend(1..11);
+        let since_vals: Vec<i64> = (0..200).collect();
+        let batch = RecordBatch::try_new(
+            schema.clone(),
+            vec![
+                Arc::new(arrow_array::Int64Array::from(src_vals)),
+                Arc::new(arrow_array::Int64Array::from(dst_vals)),
+                Arc::new(arrow_array::Int64Array::from(since_vals)),
+            ],
+        )
+        .unwrap();
+        let reader = arrow_array::RecordBatchIterator::new(vec![Ok(batch)], schema);
+        Dataset::write(
+            reader,
+            &knows_uri,
+            Some(lance::dataset::WriteParams {
+                mode: WriteMode::Create,
+                max_rows_per_file: 40,
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+
+        let config = GraphConfig::builder()
+            .node_table("Person", "id")
+            .rel_table("KNOWS", "Person", "Person", "src", "dst")
+            .build()
+            .unwrap();
+        async fn open_engine(
+            config: &GraphConfig,
+            people_uri: &str,
+            knows_uri: &str,
+            use_csr: bool,
+            persist_csr: PersistCsr,
+        ) -> CypherEngine {
+            let people = EngineSource::open_lance(people_uri, None, HashMap::new())
+                .await
+                .unwrap();
+            let knows = EngineSource::open_lance(knows_uri, None, HashMap::new())
+                .await
+                .unwrap();
+            CypherEngine::with_options(
+                config.clone(),
+                HashMap::from([("Person".to_string(), people), ("KNOWS".to_string(), knows)]),
+                EngineOptions {
+                    use_csr,
+                    persist_csr,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap()
+        }
+        async fn query_rows(engine: &CypherEngine, cypher: &str) -> Vec<(i64, i64, i64)> {
+            let batch = engine.execute(cypher, HashMap::new()).await.unwrap();
+            let a = batch
+                .column(0)
+                .as_any()
+                .downcast_ref::<arrow_array::Int64Array>()
+                .unwrap();
+            let b = batch
+                .column(1)
+                .as_any()
+                .downcast_ref::<arrow_array::Int64Array>()
+                .unwrap();
+            let s = batch
+                .column(2)
+                .as_any()
+                .downcast_ref::<arrow_array::Int64Array>()
+                .unwrap();
+            let mut out: Vec<(i64, i64, i64)> = (0..batch.num_rows())
+                .map(|i| (a.value(i), b.value(i), s.value(i)))
+                .collect();
+            out.sort_unstable();
+            out
+        }
+        async fn assert_matches_fresh(
+            engine: &CypherEngine,
+            config: &GraphConfig,
+            people_uri: &str,
+            knows_uri: &str,
+        ) {
+            let join = open_engine(config, people_uri, knows_uri, false, PersistCsr::Off).await;
+            let fresh = open_engine(config, people_uri, knows_uri, true, PersistCsr::Off).await;
+            for q in [
+                "MATCH (a:Person)-[r:KNOWS]->(b:Person) RETURN a.id, b.id, r.since",
+                "MATCH (a:Person)<-[r:KNOWS]-(b:Person) RETURN a.id, b.id, r.since",
+            ] {
+                let expected = query_rows(&join, q).await;
+                assert_eq!(query_rows(engine, q).await, expected, "{q}");
+                assert_eq!(query_rows(&fresh, q).await, expected, "{q}");
+            }
+        }
+
+        let live = open_engine(&config, &people_uri, &knows_uri, true, PersistCsr::Off).await;
+
+        // v2: delete one of the parallel edges in fragment 0.
+        let mut ds = Dataset::open(&knows_uri).await.unwrap();
+        ds.delete("since = 3").await.unwrap();
+        live.checkout_latest().await.unwrap();
+        assert_eq!(live.csr_stats()["KNOWS"].update, "delta");
+        assert_eq!(live.csr_stats()["KNOWS"].delta_edges, 0);
+        assert_matches_fresh(&live, &config, &people_uri, &knows_uri).await;
+
+        // v3: second incremental delete in fragment 0 (must stay cheap tombstone delta).
+        ds.delete("since = 5").await.unwrap();
+        live.checkout_latest().await.unwrap();
+        let s = &live.csr_stats()["KNOWS"];
+        assert_eq!((s.update, s.delta_edges, s.tombstones), ("delta", 0, 2));
+        assert_matches_fresh(&live, &config, &people_uri, &knows_uri).await;
+
+        // Save stored CSR at v3 (two rows deleted in fragment 0).
+        let _saved_v3 = open_engine(
+            &config,
+            &people_uri,
+            &knows_uri,
+            true,
+            PersistCsr::LoadAndStore,
+        )
+        .await;
+
+        // v4: restore v2 (deletion vector shrinks from {3, 5} to {3}).
+        let mut v2 = Dataset::open(&knows_uri)
+            .await
+            .unwrap()
+            .checkout_version(2)
+            .await
+            .unwrap();
+        v2.restore().await.unwrap();
+        live.checkout_latest().await.unwrap();
+        assert_matches_fresh(&live, &config, &people_uri, &knows_uri).await;
+        let loaded_v4 = open_engine(&config, &people_uri, &knows_uri, true, PersistCsr::Load).await;
+        assert_matches_fresh(&loaded_v4, &config, &people_uri, &knows_uri).await;
+
+        // v5: restore v1 (deletion file disappears completely).
+        let mut v1 = Dataset::open(&knows_uri)
+            .await
+            .unwrap()
+            .checkout_version(1)
+            .await
+            .unwrap();
+        v1.restore().await.unwrap();
+        live.checkout_latest().await.unwrap();
+        assert_matches_fresh(&live, &config, &people_uri, &knows_uri).await;
+        let loaded_v5 = open_engine(&config, &people_uri, &knows_uri, true, PersistCsr::Load).await;
+        assert_matches_fresh(&loaded_v5, &config, &people_uri, &knows_uri).await;
+
+        // v6: delete since = 7 (1 row deleted in frag 0), then save stored CSR at v6.
+        let mut ds = Dataset::open(&knows_uri).await.unwrap();
+        ds.delete("since = 7").await.unwrap();
+        live.checkout_latest().await.unwrap();
+        assert_matches_fresh(&live, &config, &people_uri, &knows_uri).await;
+        let _saved_v6 = open_engine(
+            &config,
+            &people_uri,
+            &knows_uri,
+            true,
+            PersistCsr::LoadAndStore,
+        )
+        .await;
+
+        // v7: restore v1, v8: delete since = 9 (same cardinality 1 as v6, different member!).
+        let mut v1 = Dataset::open(&knows_uri)
+            .await
+            .unwrap()
+            .checkout_version(1)
+            .await
+            .unwrap();
+        v1.restore().await.unwrap();
+        let mut ds = Dataset::open(&knows_uri).await.unwrap();
+        ds.delete("since = 9").await.unwrap();
+        live.checkout_latest().await.unwrap();
+        assert_matches_fresh(&live, &config, &people_uri, &knows_uri).await;
+        let loaded_v8 = open_engine(&config, &people_uri, &knows_uri, true, PersistCsr::Load).await;
+        assert_matches_fresh(&loaded_v8, &config, &people_uri, &knows_uri).await;
+
+        // Cleanup old versions so v6's deletion file is removed, then reload from v6 stored CSR.
+        let ds = Dataset::open(&knows_uri).await.unwrap();
+        ds.cleanup_old_versions(chrono::TimeDelta::zero(), Some(true), None)
+            .await
+            .unwrap();
+        let loaded_after_cleanup =
+            open_engine(&config, &people_uri, &knows_uri, true, PersistCsr::Load).await;
+        assert_matches_fresh(&loaded_after_cleanup, &config, &people_uri, &knows_uri).await;
+
+        // Single-fragment reproducer from #297: v1 (10 edges) -> v2 delete -> v3 restore v1.
+        let single_uri = dir.path().join("single_knows.lance").display().to_string();
+        let single_edges: Vec<(i64, i64)> = (0..10).map(|i| (i, i + 1)).collect();
+        write_knows(&single_uri, &single_edges, WriteMode::Create).await;
+        let single_live =
+            open_engine(&config, &people_uri, &single_uri, true, PersistCsr::Off).await;
+        Dataset::open(&single_uri)
+            .await
+            .unwrap()
+            .delete("src = 3")
+            .await
+            .unwrap();
+        single_live.checkout_latest().await.unwrap();
+        assert_eq!(single_live.csr_stats()["KNOWS"].edges, 9);
+        let _saved_single_v2 = open_engine(
+            &config,
+            &people_uri,
+            &single_uri,
+            true,
+            PersistCsr::LoadAndStore,
+        )
+        .await;
+        Dataset::open(&single_uri)
+            .await
+            .unwrap()
+            .checkout_version(1)
+            .await
+            .unwrap()
+            .restore()
+            .await
+            .unwrap();
+        single_live.checkout_latest().await.unwrap();
+        let single_loaded =
+            open_engine(&config, &people_uri, &single_uri, true, PersistCsr::Load).await;
+        let count_q = "MATCH (a:Person)-[:KNOWS]->(b:Person) RETURN a.id, b.id";
+        assert_eq!(
+            single_live
+                .execute(count_q, HashMap::new())
+                .await
+                .unwrap()
+                .num_rows(),
+            10
+        );
+        assert_eq!(
+            single_loaded
+                .execute(count_q, HashMap::new())
+                .await
+                .unwrap()
+                .num_rows(),
+            10
+        );
+    }
+
     /// An engine over Lance `Person(id)` and `KNOWS(src, dst)` datasets in `dir`.
     async fn lance_graph_engine(dir: &std::path::Path, use_csr: bool) -> CypherEngine {
         let (people, knows) = (
@@ -2900,6 +3389,76 @@ mod tests {
         assert!(expand(&plan).contains("output_rows=10"), "{plan}");
     }
 
+    /// An expansion fed by an UNWIND, whose rows arrive as one batch in one partition,
+    /// runs in several partitions, as IC9's message hop does (#266).
+    #[tokio::test]
+    async fn unwind_fed_expand_reaches_several_partitions() {
+        use datafusion::physical_plan::{collect, displayable, ExecutionPlan};
+
+        let dir = tempfile::tempdir().unwrap();
+        let (people, knows) = (
+            dir.path().join("person").display().to_string(),
+            dir.path().join("knows").display().to_string(),
+        );
+        // Enough people for several slices of at least MIN_SLICE_ROWS rows each.
+        write_people(&people, (0..2000).collect(), WriteMode::Create).await;
+        let edges: Vec<(i64, i64)> = (0..2000)
+            .flat_map(|i| [(i, (i + 1) % 2000), (i, (i + 3) % 2000)])
+            .collect();
+        write_knows(&knows, &edges, WriteMode::Create).await;
+        let config = GraphConfig::builder()
+            .node_table("Person", "id")
+            .rel_table("KNOWS", "Person", "Person", "src", "dst")
+            .build()
+            .unwrap();
+        let mut sources = HashMap::new();
+        for (name, uri) in [("Person", &people), ("KNOWS", &knows)] {
+            let source = EngineSource::open_lance(uri, None, HashMap::new());
+            sources.insert(name.to_string(), source.await.unwrap());
+        }
+        let engine = CypherEngine::with_target_partitions(config, sources, true, Some(4))
+            .await
+            .unwrap();
+        let query = "MATCH (a:Person) WITH collect(DISTINCT a) AS people \
+                     UNWIND people AS p MATCH (p)-[:KNOWS]->(f:Person) RETURN f.id AS f";
+
+        let state = engine.snapshot();
+        let parsed = engine.parse(query, HashMap::new(), &state, false).unwrap();
+        let plan = parsed.datafusion_plan(state.catalog.clone()).unwrap();
+        let ctx = state.context.state();
+        let physical = ctx.create_physical_plan(&plan).await.unwrap();
+        let rows: usize = collect(physical.clone(), state.context.task_ctx())
+            .await
+            .unwrap()
+            .iter()
+            .map(RecordBatch::num_rows)
+            .sum();
+        assert_eq!(rows, 4000);
+
+        fn expands(plan: &Arc<dyn ExecutionPlan>, out: &mut Vec<Arc<dyn ExecutionPlan>>) {
+            if plan.name() == "CsrExpandExec" {
+                out.push(plan.clone());
+            }
+            plan.children().into_iter().for_each(|c| expands(c, out));
+        }
+        let mut found = Vec::new();
+        expands(&physical, &mut found);
+        let shown = displayable(physical.as_ref()).indent(true).to_string();
+        let [expand] = found.as_slice() else {
+            panic!("one expansion expected: {shown}");
+        };
+        let busy: std::collections::HashSet<usize> = expand
+            .metrics()
+            .unwrap()
+            .iter()
+            .filter(|m| {
+                matches!(m.value(), datafusion::physical_plan::metrics::MetricValue::OutputRows(n) if n.value() > 0)
+            })
+            .filter_map(|m| m.partition())
+            .collect();
+        assert!(busy.len() > 1, "partitions with output {busy:?}: {shown}");
+    }
+
     /// Plain SQL scans Lance datasets with pushdown, only reads, and needs no graph.
     #[tokio::test]
     async fn sql_scans_lance_lazily_and_rejects_writes() {
@@ -2938,7 +3497,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let engine = Arc::new(lance_graph_engine(dir.path(), true).await);
         let sql_engine = SqlEngine::from_engine(engine.clone());
-        let cached = || engine.snapshot().sql_plans.lock().unwrap().len();
+        let cached = || engine.snapshot().sql_plans.0.lock().unwrap().len();
         let sql = "SELECT g.b FROM GRAPH_TABLE (
                        MATCH (a:Person)-[:KNOWS]->(b:Person) WHERE a.id = $start
                        COLUMNS (b.id AS b)

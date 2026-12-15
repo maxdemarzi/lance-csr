@@ -34,6 +34,8 @@ pub(crate) struct NodeSource {
 #[derive(Debug, Clone)]
 pub(crate) struct EdgeSource {
     pub label: String,
+    /// Lowercase dataset name; several datasets can hold edges of one type.
+    pub table: String,
     pub source_label: usize,
     pub target_label: usize,
     pub source_id: String,
@@ -159,6 +161,7 @@ impl Inventory {
         plans: &[Arc<dyn ExecutionPlan>],
         context: Arc<TaskContext>,
         sources: &SourceBatches,
+        reads_edges: bool,
     ) -> Result<Self> {
         // Plans scan the node tables, then the relationship tables without engine rows.
         let mut batches = Vec::with_capacity(node_sources.len() + edge_sources.len());
@@ -169,7 +172,7 @@ impl Inventory {
             .chain(
                 edge_sources
                     .iter()
-                    .map(|s| (true, s.label.to_lowercase(), s.rows.as_ref())),
+                    .map(|s| (true, s.table.clone(), s.rows.as_ref())),
             );
         for (edge, label, rows) in keyed {
             let key = (edge, label);
@@ -316,18 +319,22 @@ impl Inventory {
             edge_batches.push(properties(batch, &edge_fields)?);
         }
         let edge_properties = concat_batches(&Arc::new(Schema::new(edge_fields)), &edge_batches)?;
-        let identity = relationship_identity(labels, occurrence_ids);
-        let starts = UInt32Array::from_iter(endpoints.iter().map(|p| p.map(|(a, _)| a)));
-        let ends = UInt32Array::from_iter(endpoints.iter().map(|p| p.map(|(_, b)| b)));
-        let edges = struct_array(
-            &edge_type,
-            vec![
-                Arc::new(StructArray::from(edge_properties.clone())),
-                Arc::new(identity),
-                take(&nodes, &starts, None)?,
-                take(&nodes, &ends, None)?,
-            ],
-        );
+        let edges = if reads_edges && !edge_sources.is_empty() {
+            let identity = relationship_identity(labels, occurrence_ids);
+            let starts = UInt32Array::from_iter(endpoints.iter().map(|p| p.map(|(a, _)| a)));
+            let ends = UInt32Array::from_iter(endpoints.iter().map(|p| p.map(|(_, b)| b)));
+            struct_array(
+                &edge_type,
+                vec![
+                    Arc::new(StructArray::from(edge_properties.clone())),
+                    Arc::new(identity),
+                    take(&nodes, &starts, None)?,
+                    take(&nodes, &ends, None)?,
+                ],
+            )
+        } else {
+            StructArray::new_empty_fields(0, None)
+        };
         Ok(Self {
             nodes,
             edges,
@@ -366,9 +373,16 @@ mod tests {
             .create_physical_plan()
             .await
             .unwrap();
-        let error = Inventory::build(&[source], &[], &[plan], ctx.task_ctx(), &Default::default())
-            .await
-            .unwrap_err();
+        let error = Inventory::build(
+            &[source],
+            &[],
+            &[plan],
+            ctx.task_ctx(),
+            &Default::default(),
+            false,
+        )
+        .await
+        .unwrap_err();
         assert!(error.to_string().contains("duplicate ID 1"));
     }
 }

@@ -42,6 +42,14 @@ def test_every_query_runs_and_phrasings_agree(graph, mode):
     assert results["both_hubs_10"]["answer"] == shapes.RING_PATHS
     assert results["predicate_100"]["answer"] == shapes.TRIANGLES
 
+    # Every key divisible by the document count has one citation in each source table.
+    per_pair = len(range(0, meta["accounts"], meta["citation_documents"]))
+    assert (
+        results["citation_pairs"]["rows"]
+        == results["citation_union"]["rows"]
+        == 2 * per_pair
+    )
+
     # Both type(r) phrasings can agree on the same wrong label. Get the labels from
     # the individual edge tables and compare the full rows, including duplicates.
     reference = " UNION ALL ".join(
@@ -60,3 +68,18 @@ def test_generation_is_deterministic(tmp_path):
     first = shapes.generate(tmp_path / "a", "tiny", seed=3)
     second = shapes.generate(tmp_path / "b", "tiny", seed=3)
     assert first == second
+
+
+@pytest.mark.parametrize(
+    ("size", "historical"), [("tiny", 53), ("small", 63), ("large", 63)]
+)
+def test_shape_inventory(graph, size, historical):
+    meta = json.loads((graph / "meta.json").read_text())
+    levels = shapes.SIZES[size]["levels"]
+    meta.update(levels=levels, ring={str(d): {"target": 0} for d in levels})
+    specs = [s for g in shapes.groups(meta) for s in g["queries"]]
+    assert len(specs) == historical + 24
+    assert sum(s.get("timed", True) for s in specs) == historical + 12
+    del meta["multigraph"]
+    old = [s for g in shapes.groups(meta) for s in g["queries"]]
+    assert specs[:historical] == old

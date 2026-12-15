@@ -79,6 +79,11 @@ produces zero rows with columns for the possible tables' primary keys and config
 For a pattern that can match several node tables, project the properties you need (for example,
 `RETURN b.id`). A whole-node projection needs to identify the table each result belongs to.
 
+A fixed-length relationship variable carried into an `OPTIONAL MATCH` keeps its original edge.
+For example, after `MATCH (s)-[c:CITED_IN]->(d)`, the pattern
+`OPTIONAL MATCH (x)-[c]->(d)` binds `x` to the source of that citation. If the optional
+clause's `WHERE` rejects the citation, the row keeps `s`, `c` and `d`, with `x` null.
+
 ### `UNION` and `UNION ALL`
 
 `UNION` removes duplicate rows; `UNION ALL` keeps them. Each branch has its own variable scope, `ORDER BY`,
@@ -166,6 +171,8 @@ RETURN length(p), nodes(p)
   endpoint labels. With CSR and node indexes on every participating type and label, variable-length alternation
   stays in one iterative operator. Standalone bounded undirected alternation (`[:KNOWS|WORKS_WITH*1..3]-`) can
   change direction at each hop (including in `OPTIONAL MATCH`) when endpoints have known labels and integer keys.
+- **A type with [several node table pairs](graph-schema.md#several-pairs)** runs like an alternation over its pairs,
+  and `type(r)` returns the one type name.
 - **Untyped relationships** (`(a)-[]-(b)` or `path = (a)-[]-(b)`) range over all configured relationship types
   without mixing identities across node tables. Undirected matches include both orientations, self-loops appear
   once, and parallel edges stay distinct. Whole-node and path returns include the union of participating fields
@@ -189,21 +196,27 @@ RETURN length(p), nodes(p)
 
 ### Relationship uniqueness and reuse
 
-- **Within one `MATCH`:** two single-hop relationships of the same type never bind the same edge, so
-  `(a)-[:KNOWS]->(b)<-[:KNOWS]-(c)` never matches `c = a`. Separate `MATCH` clauses may reuse the same edge.
-  For this single-hop check, edges compare by endpoints (parallel edges count as one).
+- **Within one `MATCH`:** a trail can visit the same node more than once, but it cannot use the same
+  relationship twice. Separate `MATCH` clauses may reuse an edge. In a chain of three or more fixed hops
+  with anonymous relationships and resolved labels, each edge row counts separately. For example, after
+  `(a)-[:R]->(b)` reaches a node with two self-loops, the next two `R` hops can take the loops in either
+  order. The ordinary two-hop check still compares endpoints, so it treats parallel edges as one.
 - **Across segments of a path:** named paths track edge occurrences across all of their segments. Unnamed paths
   such as `(p)-[:KNOWS*1..2]-(f)-[:KNOWS]-(g)` do the same when the relationships are anonymous and typed, their
   boundary labels resolve, and a shared CSR walk or bounded join chain (at most 64 branches) applies; separate
   comma-separated paths in the same `MATCH` do not share history. A path such as
   `(a)-[r]->(b)<-[:T*1..2]-(c)` also keeps track of the edge bound to `r` when returning `type(r)` or `labels(r)`.
 - **Reusing a relationship variable:** writing a bound variable again (such as `(a)-[r:KNOWS]->(b), (c)-[r]->(d)`,
-  in a later `MATCH`, or after `WITH r`) matches that same edge (`c = a`, `d = b`). The type may be omitted; a
-  conflicting type matches nothing. Undirected reuse can match either orientation allowed by the labels.
+  in a later `MATCH` or `OPTIONAL MATCH`, or after `WITH r`) matches that same edge (`c = a`, `d = b`). The type
+  may be omitted; a conflicting type matches nothing. Undirected reuse can match either orientation allowed by the labels.
   When the two node tables differ, directed reuse follows the relationship's
   registered direction. Within a single node table, a directed reuse after an undirected first match follows
   the traversed direction. Reusing a relationship variable inside a
-  variable-length segment is unsupported.
+  variable-length segment is unsupported. If `WITH` drops `r`, a later `MATCH ()-[r]->()` can bind any
+  relationship type. Each arm of a `UNION` also binds its own variables.
+- **Renamed relationships:** `WITH n, r AS edge` followed by `MATCH (n)-[edge]->(x)` raises
+  `NotImplementedError` in Python. To reuse the relationship in a pattern, write `WITH n, r` and
+  `MATCH (n)-[r]->(x)`. The alias still works in expressions such as `edge.w`, `type(edge)` and `collect(edge)`.
 - **`count(r)`:** counts rows where `r` matched (an unmatched `OPTIONAL MATCH` counts `0`). `count(DISTINCT r)`
   compares all of `r`'s columns, so identical parallel edges count once.
 
@@ -214,6 +227,49 @@ endpoints. Lengths are unbounded unless you specify a maximum. When no path exis
 `OPTIONAL MATCH` returns `null`. `shortestPath` returns one minimum-length path; `allShortestPaths` returns all
 of them, including distinct parallel edges. With CSR indexes, single-target lookups search bidirectionally and
 multi-source batches share forward searches (see [ShortestPath](internals/operators.md#shortestpath-breadth-first-search-over-the-adjacency)).
+
+## Returned nodes and relationships
+
+Returning a whole node or relationship gives one flat column per stored field. A node `p` becomes `p.id`, `p.name`
+and so on (its key and configured properties), and a relationship `r` becomes `r__src`, `r__dst` and its
+properties. An alias renames the prefix (`RETURN p AS person` gives `person.id`).
+`collect(r)` of a typed relationship gives a list of maps of the same fields, such as
+`[{src: 1, dst: 2, since: 2020}]`, and skips rows where an `OPTIONAL MATCH` found no relationship.
+An untyped relationship collects records instead (see how an untyped relationship runs, above).
+
+The column names alone can't tell a caller, such as a graph UI drawing the result, which columns make up one
+entity. So each of these columns carries Arrow field metadata saying where it came from. The metadata passes
+through the Python and Node.js results unchanged:
+
+| Key | Value |
+| --- | --- |
+| `lance_csr.entity` | `node` or `relationship` |
+| `lance_csr.variable` | The column prefix: the variable or its `RETURN` alias |
+| `lance_csr.label` | The node label or relationship type, when only one is possible |
+| `lance_csr.property` | The stored field, without the prefix |
+| `lance_csr.key` | `true` on a node's key column |
+| `lance_csr.source`, `lance_csr.target` | `true` on a relationship's endpoint columns |
+
+```python
+result = engine.execute("""
+    MATCH (a:Person {id: 1})-[r:KNOWS]->(b:Person {id: 2})
+    WITH a AS person, r
+    RETURN person, r
+""")
+print(result.schema.names)
+# ['person.id', 'r__src', 'r__dst']
+metadata = result.schema.field("r__src").metadata
+print(dict(sorted((k.decode(), v.decode()) for k, v in metadata.items())))
+# {'lance_csr.entity': 'relationship', 'lance_csr.label': 'KNOWS', 'lance_csr.property': 'src',
+#  'lance_csr.source': 'true', 'lance_csr.variable': 'r'}
+```
+
+Aliases are followed through `WITH`, so `person.*` above is still labelled `Person`. A property you return yourself
+(`RETURN p.name`, even unaliased) and an aggregate are not part of a whole entity, so they carry no metadata. Under
+`UNION` a column keeps only the metadata every branch gives it. A node whose label alternates (`(p:Person|City)`)
+omits `lance_csr.label`, and so does a relationship with several types (`[r:KNOWS|LIVES_IN]`). An untyped
+relationship pattern returns its nodes and relationships as records instead, already tagged as described under
+[Arrow struct layout](#path-values).
 
 ## Path values
 
@@ -255,6 +311,9 @@ print(paths.to_pylist())
     - Prefer Cypher property and endpoint functions (`startNode`, `endNode`, `keys`, `labels`) rather than
       relying on internal struct fields. Relationship identities distinguish occurrences within a single query
       only; they are not persistent IDs across queries or snapshots.
+      For a type with several endpoint pairs, each dataset numbers its own rows. To distinguish
+      occurrences in returned path records, use the relationship's type and row ID together with
+      its start and end node labels, in the registered direction.
     - Rich paths require the same integer key types as the CSR (signed integers and `uint8`/`uint16`/`uint32`)
       and unique non-null node IDs per participating label (duplicates raise an error). Mixed labels may share
       compatible properties; conflicting Arrow types fail explicitly. Expanding a graph pattern from a

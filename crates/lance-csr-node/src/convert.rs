@@ -62,6 +62,7 @@ pub struct RelTableSpec {
     pub to_table: String,
     pub src: String,
     pub dst: String,
+    pub table: Option<String>,
 }
 
 /// What `GraphConfigBuilder` recorded, replayed into the Rust builder.
@@ -77,12 +78,13 @@ pub(crate) fn graph_config(spec: &GraphConfigSpec) -> napi::Result<RustGraphConf
         builder = builder.node_table(&node.label, &node.primary_key);
     }
     for rel in &spec.relationships {
-        builder = builder.rel_table(
+        builder = builder.rel_table_with_table(
             &rel.rel_type,
             &rel.from_table,
             &rel.to_table,
             &rel.src,
             &rel.dst,
+            rel.table.clone(),
         );
     }
     builder.build().map_err(graph_error)
@@ -111,7 +113,10 @@ pub struct DatasetInput {
 
 /// A [`DatasetInput`] with its bytes decoded, ready to cross into async code.
 pub(crate) enum Dataset {
-    Arrow(RecordBatch),
+    Arrow {
+        schema: SchemaRef,
+        batches: Vec<RecordBatch>,
+    },
     Lance {
         uri: String,
         version: Option<u64>,
@@ -126,7 +131,10 @@ pub(crate) fn datasets(
         .into_iter()
         .map(|(name, input)| {
             let dataset = match (input.ipc, input.uri) {
-                (Some(ipc), None) => Dataset::Arrow(ipc_to_batch(&ipc)?),
+                (Some(ipc), None) => {
+                    let (schema, batches) = ipc_to_batches(&ipc)?;
+                    Dataset::Arrow { schema, batches }
+                }
                 (None, Some(uri)) => Dataset::Lance {
                     uri,
                     version: input
@@ -152,7 +160,7 @@ impl Dataset {
     /// Lance datasets stay on storage, pinned to the version given (or the latest).
     pub(crate) async fn into_source(self) -> napi::Result<EngineSource> {
         match self {
-            Self::Arrow(batch) => Ok(EngineSource::Arrow(batch)),
+            Self::Arrow { schema, batches } => Ok(EngineSource::from_batches(schema, batches)),
             Self::Lance {
                 uri,
                 version,
@@ -166,7 +174,18 @@ impl Dataset {
     /// The one-shot `CypherQuery` and `SqlQuery` paths read every table into memory.
     pub(crate) async fn into_batch(self) -> napi::Result<RecordBatch> {
         match self {
-            Self::Arrow(batch) => Ok(batch),
+            Self::Arrow {
+                schema,
+                mut batches,
+            } => {
+                if batches.is_empty() {
+                    Ok(RecordBatch::new_empty(schema))
+                } else if batches.len() == 1 {
+                    Ok(batches.pop().expect("len == 1"))
+                } else {
+                    concat(&schema, &batches)
+                }
+            }
             Self::Lance {
                 uri,
                 version,
@@ -208,13 +227,48 @@ fn concat(schema: &SchemaRef, batches: &[RecordBatch]) -> napi::Result<RecordBat
 }
 
 pub(crate) fn ipc_to_batch(bytes: &[u8]) -> napi::Result<RecordBatch> {
+    let (schema, mut batches) = ipc_to_batches(bytes)?;
+    if batches.is_empty() {
+        Ok(RecordBatch::new_empty(schema))
+    } else if batches.len() == 1 {
+        Ok(batches.pop().expect("len == 1"))
+    } else {
+        concat(&schema, &batches)
+    }
+}
+
+pub(crate) fn ipc_to_batches(bytes: &[u8]) -> napi::Result<(SchemaRef, Vec<RecordBatch>)> {
     let reader = StreamReader::try_new(Cursor::new(bytes), None)
         .map_err(|e| invalid(format!("Failed to read Arrow IPC stream: {e}")))?;
-    let schema = reader.schema();
+    let schema = normalize_schema(&reader.schema());
     let batches = reader
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| invalid(format!("Failed to read Arrow batch: {e}")))?;
-    normalize(concat(&schema, &batches)?)
+        .map_err(|e| invalid(format!("Failed to read Arrow batch: {e}")))?
+        .into_iter()
+        .map(normalize)
+        .collect::<napi::Result<Vec<_>>>()?;
+    Ok((schema, batches))
+}
+
+fn normalize_schema(schema: &SchemaRef) -> SchemaRef {
+    let has_dictionary = schema
+        .fields()
+        .iter()
+        .any(|field| matches!(field.data_type(), DataType::Dictionary(..)));
+    if schema.metadata().is_empty() && !has_dictionary {
+        return schema.clone();
+    }
+    let fields: Vec<Field> = schema
+        .fields()
+        .iter()
+        .map(|field| match field.data_type() {
+            DataType::Dictionary(_, value) => {
+                Field::new(field.name(), value.as_ref().clone(), field.is_nullable())
+            }
+            _ => field.as_ref().clone(),
+        })
+        .collect();
+    Arc::new(Schema::new(fields))
 }
 
 /// Strip schema metadata, which DataFusion expects to be absent across optimization passes

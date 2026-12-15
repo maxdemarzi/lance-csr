@@ -50,7 +50,6 @@ mod cross_join_order;
 pub mod csr_expand;
 pub mod csr_index;
 mod csr_store;
-mod csr_traversal;
 pub mod datafusion_planner;
 pub mod engine;
 pub mod error;
@@ -74,6 +73,7 @@ pub mod semantic;
 pub mod shortest_path;
 pub mod source_catalog;
 pub mod spark_dialect;
+mod spread_expand_input;
 pub mod sql_query;
 
 /// Maximum allowed hops for variable-length relationship expansion (e.g., *1..N)

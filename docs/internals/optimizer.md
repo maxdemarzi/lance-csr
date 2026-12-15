@@ -6,9 +6,8 @@ the hops that stay relational.
 
 ## Logical optimizer rules
 
-DataFusion's own optimizer treats extension nodes as opaque, so three `OptimizerRule`s fill the gaps. They run
-in the order below. The third, `CountCsrDegrees`, belongs to the [two-hop count](#two-hop-counts-from-degrees)
-rewrite and is described there.
+DataFusion's own optimizer treats extension nodes as opaque, so two `OptimizerRule`s fill the gaps. They run
+in the order below.
 
 ### `PushCsrTargetFilters`
 
@@ -40,7 +39,10 @@ each row it emits. A string fetched by the first hop is copied again by every la
 the sort then discards. When the RETURN or WITH projection under such a sort reads wide target properties (strings,
 binaries and lists) that the sort keys don't, the rule drops them from their hops and adds a `NodeLookup` per node
 after the sort, which fetches them by id for the `n` rows kept. The projection moves above the sort, so it runs on
-those rows too. Numbers and booleans stay with their hop, since copying one costs about as much as looking it up:
+those rows too. When DataFusion inserts a projection that only passes columns through from a CSR hop to
+an edge uniqueness filter, the rule bypasses it to keep intermediate node ids available for lookup, even
+when the query only sorts by the final node id. Numbers and booleans
+stay with their hop, since copying one costs about as much as looking it up:
 
 ```text
 MATCH (a:Person)-[:KNOWS]->(b:Person)-[:KNOWS]->(c:Person) RETURN b.name, c.name ORDER BY c.id DESC LIMIT 2
@@ -53,8 +55,9 @@ ProjectionExec: expr=[b__name@2 as b.name, c__name@3 as c.name]
           FilterExec: b__id@1 != a__id@0 OR c__id@2 != b__id@1, projection=[b__id@1, c__id@2]
             CsrExpandExec: key=b__id, edges=4, take=c[c__id*]
               RepartitionExec: partitioning=RoundRobinBatch(10), input_partitions=1
-                CsrExpandExec: key=a__id, edges=4, take=b[b__id*]
-                  ...
+                SliceBatchesExec: pieces=10
+                  CsrExpandExec: key=a__id, edges=4, take=b[b__id*]
+                    ...
 ```
 
 A property stays with its hop when the sort or an operator below it reads it, when a sort key is computed
@@ -63,15 +66,14 @@ the branches of a `UNION` do, or a variable bound again after `WITH` to a node o
 keeps a pattern's relationships distinct sits above every multi-hop pattern and removes almost none, so a lookup after
 it would read nearly the same rows the hop did.
 
-Pruning stops at an operator that doesn't report which input columns it reads (through
-`necessary_children_exprs`): everything below it keeps all its columns. `ShortestPath` and `PathMatch` don't
-report them yet, so a hop under a shortest path still fetches every property of its target, even when the
-query returns only the path's length.
+Pruning stops at any operator that doesn't report which input columns it reads (through `necessary_children_exprs`):
+everything below it keeps all its columns. Every lance-csr extension node (`CsrExpand`, `NodeLookup`, `PathExists`,
+`TrailWalk`, `ShortestPath` and `PathMatch`) implements `necessary_children_exprs`, so pruning reaches through path
+operators to drop unread properties from hops below them (while keeping `PathMatch`'s inventory table scans intact).
 
 ### Why the order matters
 
-`PushCsrTargetFilters` runs first, and `CountCsrDegrees` after it, since counting in place needs the hop's filter
-already inside the node. After a filter moves into the node, any columns used only by that filter are no longer
+`PushCsrTargetFilters` runs before `PruneCsrTargetColumns`. After a filter moves into the node, any columns used only by that filter are no longer
 referenced above it, so `PruneCsrTargetColumns` can drop them from the output. The logical plan (before the rules) and
 the physical plan (after them) of one hop show both:
 
@@ -160,6 +162,10 @@ comparisons and `IN` lists without subqueries are copied, so no pattern or compr
 label per node, combined with `UNION ALL`. Only combinations consistent with the configured endpoint labels are kept,
 and each branch is an ordinary pattern, so each keeps the CSR and re-rooting.
 
+A relationship type registered for several pairs of node tables is rewritten into alternation over its datasets,
+so it goes through the same branching. The rewrite works on a copy of the parsed query, which keeps the type name
+for `CypherQuery.relationship_types` and `type(r)`. Types with one dataset aren't rewritten.
+
 The planner also checks endpoint labels on a single relationship type. For an undirected fixed hop
 between different node tables, the registered labels determine which way to read the edge.
 When the labels rule out every match, the planner keeps the pattern's output schema and gives DataFusion
@@ -175,6 +181,17 @@ produce a relationship record read its identity label directly. A query that onl
 properties keeps its existing projection. When an aggregate groups by `type(r)` or `labels(r)`,
 it uses the type carried by the row and names the output column from the Cypher expression.
 
+When an optional hop reuses an earlier relationship, its seed carries the bound endpoints
+and, for multiple edge tables, the table that supplied the edge. Inline filters and simple
+property comparisons also carry the properties they read. More complex expressions can
+carry the whole edge. The left join compares the same columns as the distinct seed, so
+parallel edges retain their multiplicity and an unread citation quote can stay out of the join.
+For a named path the inventory already gives each relationship an occurrence ID. When nodes
+are shared, the optional branch walks from them. With only a shared relationship it walks
+the candidate edge tables once, even for a single input row. Both forms join back on the
+occurrence, relationship type and endpoint labels, so row zero in two citation tables can
+identify two different edges.
+
 An optional hop such as `OPTIONAL MATCH (a)-[r:KNOWS]->(b) WHERE type(r) = $k` uses an ordinary left
 join. The single outer CSR expansion evaluates its filter before the branch projects the relationship type.
 The join filters the optional matches after that projection and keeps a null-extended row for each
@@ -187,8 +204,9 @@ unrolled into the sequences of types whose endpoint labels chain, and each seque
 Combinations that the configuration can't pin down are an error rather than a guess: joining an edge type to the
 wrong node table silently matches wrong rows whenever two labels share ids.
 
-An untyped relationship branches the same way: it takes every configured type, and branching keeps the types
-whose endpoint labels fit, labelling each unlabeled end per branch. For a fixed-length relationship,
+The planner tracks typed relationship variables separately in each `UNION` arm and carries them through
+`WITH` only when projected. A fresh untyped relationship branches over every configured type whose endpoint
+labels fit, labelling each unlabeled end per branch. For a fixed-length relationship,
 `type(r)` and `labels(r)` can read the type already known in each branch. These calls keep the
 inventory route when an unnamed path binds a relationship variable and a variable-length
 segment could reuse another segment's edge. A separate read of the whole relationship still needs its record.
@@ -244,12 +262,7 @@ has its id fixed by an inline property or a `WHERE` equality with a literal or p
 reads only its own paths, while counting degrees reads every edge of both hops. Other conditions don't stop the
 rewrite yet, however selective, because the planner has no distinct counts for columns other than ids.
 
-A relationship variable that no condition references is left unbound, so the CSR skips fetching its edge rows. Each side's
-grouping is a `HopDegreesNode` over the aggregate. After `PushCsrTargetFilters` has moved the side's far-end filter
-into its `CsrExpand`, the `CountCsrDegrees` rule replaces it: a CSR hop with at most that filter counts each node's
-neighbours in place ([`degrees=`](operators.md#what-one-expansion-can-do)), one row per node, and any other hop keeps
-the aggregate. The rule runs in the optimizer, not while planning, because the far-end filter may hold query
-parameters, and those are bound into the cached plan template after it is planned. On a graph of 100,000 people and 2.4
+A relationship variable that no condition references is left unbound, so the CSR skips fetching its edge rows. When a side is a CSR hop with at most a far-end target filter, `CsrExpandNode::degrees_plan` lowers it directly into a degree-counting `CsrExpand` ([`degrees=`](operators.md#what-one-expansion-can-do)), emitting one row per node with its filtered neighbour and self-loop counts; any `$parameter` placeholders inside the target filter are exposed through `CsrExpandNode::expressions()` so cached plan templates bind them before optimization. Any other hop keeps the hash aggregate. On a graph of 100,000 people and 2.4
 million `FOLLOWS` edges:
 
 ```text
@@ -325,7 +338,7 @@ CsrExpandExec: key=b__id, edges=144, take=a[a__id*]
 
 `MATCH (x)-[:R]->(m)-[:S]->(c) RETURN c.name, count(x)` doesn't need `x`'s rows, only how many there are for each
 `m`. When every aggregate is a plain count of rows and nothing else reads `x` or the relationship, the planner
-counts each `m`'s `x` neighbours once, through the same `HopDegreesNode`, plans the rest of the pattern from `m`,
+counts each `m`'s `x` neighbours once, through the same in-place degree count, plans the rest of the pattern from `m`,
 joins the counts on `m`'s id, and sums them in place of the count. Conditions on `x` alone filter the counted
 neighbours. It applies only with the CSR, when the hop's mean fan-out at `m` is at least two, so that the counts
 are fewer than the edges, and when `x`'s id isn't fixed, as for the two-hop count.

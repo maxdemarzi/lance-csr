@@ -1,8 +1,7 @@
 # Custom operators
 
 Every graph operator in lance-csr is a DataFusion extension: a logical node that implements
-`UserDefinedLogicalNodeCore`, lowered by `CsrExtensionPlanner` to its own `ExecutionPlan`. The exception is
-`HopDegreesNode`, which the optimizer replaces (see [two-hop counts](optimizer.md#two-hop-counts-from-degrees)). This page covers each one,
+`UserDefinedLogicalNodeCore`, lowered by `CsrExtensionPlanner` to its own `ExecutionPlan`. This page covers each one,
 with the plans `engine.explain(query)` prints for it. Hops that the CSR cannot express fall back to DataFusion
 hash joins (the `use_csr=False` plan below).
 
@@ -118,7 +117,8 @@ ProjectionExec: expr=[b__name@1 as b.name]
   column's pages. Once a relationship filter has seen more than 1/256 of the relationship's edges, the operator reads
   the filter's columns once, in order, builds a bitset per fragment, and checks edges against it from then on.
   Target-column fetches switch to one sequential read once the fetched target rows pass 1/8 of the node table and
-  more than one batch. A named relationship's output columns switch
+  more than one batch, capped at 256 MiB of scanned column bytes (keeping scanned chunks without concatenating them);
+  wider scans stay on takes. A named relationship's output columns switch
   once a hop fetches more than two chunks of them: one take of a chunk of scattered rows costs 0.3 to 0.6 of reading
   the column (measured on tables of 180K to 20M edges). Edges are counted where they are fetched, after the filters.
   When the operator has no filter, closing column or path walk, each input batch's keys give an upper bound on its
@@ -214,16 +214,18 @@ MATCH (a:Person)-[:KNOWS]->(b:Person) WHERE NOT (b)-[:KNOWS]->(a) RETURN a.name,
     ```text
     ProjectionExec: expr=[a__name@0 as a.name, b__name@1 as b.name]
       FilterExec: __exists_1@2 IS NULL, projection=[a__name@0, b__name@1]
-        HashJoinExec: mode=CollectLeft, join_type=Left, on=[(b__id@2, __optional__b__id@0), (a__id@0, __optional__a__id@1)], ...
-          HashJoinExec: mode=CollectLeft, join_type=Inner, on=[(knows_1__dst@2, b__id@0)], ...
-            ...                         (the MATCH, planned once for the rows)
-          ProjectionExec: expr=[b__id@0 as __optional__b__id, a__id@3 as __optional__a__id, __exists_1@6 as __exists_1]
-            AggregateExec: mode=FinalPartitioned, gby=[b__id@0 as b__id, ..., __exists_1@6 as __exists_1], aggr=[]
-              ...
-                HashJoinExec: mode=CollectLeft, join_type=Inner, on=[(b__id@0, knows_3__src@0), (a__id@3, knows_3__dst@1)], ...
-                  ...
-                    HashJoinExec: mode=CollectLeft, join_type=Inner, on=[(knows_2__dst@3, b__id@0)], ...
-                      ...               (the MATCH again, as the seed of the predicate)
+        HashJoinExec: mode=CollectLeft, join_type=Right, on=[(__optional__b__id@0, b__id@2), (__optional__a__id@1, a__id@0)], ...
+          CoalescePartitionsExec
+            ProjectionExec: expr=[b__id@0 as __optional__b__id, a__id@3 as __optional__a__id, __exists_1@6 as __exists_1]
+              AggregateExec: mode=FinalPartitioned, gby=[b__id@0 as b__id, ..., __exists_1@6 as __exists_1], aggr=[]
+                ...
+                  HashJoinExec: mode=CollectLeft, join_type=LeftSemi, on=[(b__id@0, knows_3__src@0), (a__id@3, knows_3__dst@1)]
+                    ...
+                      HashJoinExec: mode=CollectLeft, join_type=Inner, on=[(knows_2__dst@3, b__id@0)], ...
+                        ...             (the MATCH again, as the seed of the predicate)
+          RepartitionExec: partitioning=RoundRobinBatch(10), input_partitions=1
+            HashJoinExec: mode=CollectLeft, join_type=Inner, on=[(knows_1__dst@2, b__id@0)], ...
+              ...                       (the MATCH, planned once for the rows)
     ```
 
 A predicate qualifies when it is one path that:
@@ -231,7 +233,7 @@ A predicate qualifies when it is one path that:
 - starts at a node bound earlier in the query;
 - passes through anonymous nodes, with no properties and only the label the relationship implies;
 - uses anonymous relationships of one type each, all different, so no two hops can bind the same relationship, and
-  none variable-length;
+  none variable-length (for a type with several pairs of node labels, the labels must leave one usable pair);
 - ends at an anonymous node or at another bound node (`match=` in the plan);
 - has no `WHERE` of its own.
 
@@ -246,9 +248,13 @@ not the product of the degrees along every path. A last hop to a bound node read
 ## `ShortestPath`: breadth-first search over the adjacency
 
 `shortestPath` and `allShortestPaths` run as a breadth-first search over the CSR adjacency. Without a CSR, the node
-gets a second input, a scan of the relationship's two endpoint columns, and builds an adjacency from it once per
-query, shared by all partitions. When the query reads only the length, the operator skips constructing the
-list of node ids. With `allShortestPaths`, it still emits a row for each shortest path.
+gets a second input, a scan of the relationship's two endpoint columns, and builds an adjacency from one pass of that
+scan once per query (building both directions from the same pass for undirected searches), shared by all partitions.
+When the query reads only the length, the operator skips constructing the
+list of node ids. For single-path `shortestPath` queries that do not materialize nodes, it takes a distance-only
+path: bidirectional searches track only visited sets and stop on the first meeting edge, and forward searches skip
+predecessor lists, backtracking, and final-level (`level == max_hops`) visited insertions. With `allShortestPaths`,
+predecessors are still recorded so it emits a row for each shortest path (including parallel edges).
 
 - A source with one target searches from both ends using the outgoing and incoming adjacency. It expands the smaller
   frontier and finishes each layer before joining paths, so it keeps every shortest alternative.
@@ -288,7 +294,10 @@ ProjectionExec: expr=[p__length@6 as length(p)]
 
 CSR neighbours don't carry edge identity or properties, but `MATCH p = ...` with `relationships(p)` needs both,
 and parallel edges must stay distinct even through `collect()` and `UNWIND`. `PathMatchExec` chooses between two
-execution routes at planning time:
+execution routes at planning time. Both read the start node from its ID column when available. In
+`WITH b MATCH (b)-[r]->(x)`, `b` can instead arrive as a node record. The walk uses the record's ID only
+when its label matches the expected node table, since two tables can share an ID. A null start node
+produces no paths.
 
 - **CSR walk (`PathMatchExec: p csr walk`):** used for trail patterns when a CSR exists for every relationship
   type and direction traversed. Only the participating node tables are scanned into a node inventory. The walk
@@ -331,6 +340,13 @@ Additional planning and schema details:
   can share source batches within that execution.
 
 ### Trails across segments of an unnamed path
+
+In an unnamed chain of three or more fixed hops with repeated relationship types, the planner tracks
+edge occurrences when the relationships are anonymous and the boundary labels resolve. After type
+alternatives are resolved, each `CsrExpandExec` for a repeated type emits its edge row ID alongside
+the requested columns. The next hop of that type excludes the IDs already used by the trail. If any
+hop cannot use the required indexes, the whole chain uses joins so all comparisons use the same
+source of row IDs.
 
 For an unnamed path such as `(p)-[:KNOWS*1..2]-(f)-[:KNOWS]-(g)`, the final hop must exclude edge occurrences
 already used by the first segment:
