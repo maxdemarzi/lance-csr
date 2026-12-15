@@ -1,0 +1,2 @@
+exact top-10 by the 384-d embedding vs by the 8,192-d float16 hv: overlap 0.898; 768 vs 16384 bytes per row (float16)
+USearch HNSW f16 on the 384-d embedding: build 165 s, 110.0 MB, recall@10 against the exact 8,192-d hv neighbours 0.886, search p50 1.63 ms

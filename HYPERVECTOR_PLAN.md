@@ -2099,3 +2099,12 @@ Reading:
 - More HDC levels help a little (sign-4096: 0.636, 0.668, 0.675 at 32, 64, 128 levels; raw-1024: 0.641 to 0.687), but candidate recall stays at about 0.90-0.93 and HDC stays below both baselines.
 - The re-ranker is now the bottleneck. The 32-level field-match score cannot separate the true cell from near-identical neighbours: with 99.9% of true cells among the candidates it still picks only about 0.75, and it lowers the capped kNN from 0.859 to 0.727. The earlier "exact ceiling" of 0.629 was a ceiling for that score, not for the task. Not tested: re-ranking blocking candidates with the capped masked distance, which would likely combine 6.7 ms with about 0.86.
 - Verdict: for mostly numeric records, ship binned field-pair blocking (20 bins) or an exact masked, capped z-score scan; HDC has no remaining advantage here.
+
+## 2026-12-14: HDC Labs' Lance-vs-Parquet post, checked independently (`experiments/phase4/lance_vs_parquet/`)
+
+The post benchmarks 8,192-d float16 vectors for 119,988 wine reviews. The scripts are written from scratch; only the post's data file is read. `README.md` in that folder has the full table.
+- Holds: Lance writes about 17x faster than Parquet at the same size, and random takes are 100x+ faster.
+- Reverses: the vector-query claim. HNSW returning the vectors it already stores takes 45 ms per query, against 308–671 ms for Lance IVF_PQ. The 46% footprint figure compares lossy PQ codes with a full float16 copy.
+- Mostly a baseline effect: the multi-hop Cypher gain. lance-csr is 2.8–5.7x faster than DuckDB reading Parquet files, but 0.7–1.5x against DuckDB with its tables in memory.
+- The vectors are a random projection of a text embedding (384-d here, 768-d in the post), so they add no information. Their top 10 matches the embedding's 89.8% of the time. An HNSW index on the embedding is 110 MB and searches in 1.6 ms.
+- The post measures storage and speed only; nothing in it depends on hyperdimensional computing. The author's 2026-12-15 reply conceded the vector-query and graph points; the README lists their new figures.

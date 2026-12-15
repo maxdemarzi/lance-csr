@@ -1,0 +1,7 @@
+# graph: Winery 16757, Variety 707, Taster 19, PRODUCED_BY 119988, OF_VARIETY 119987, TASTED_BY 95071; 335046 edges
+# lance-csr engine created in 0.42 s (CSR built on first use)
+# DuckDB in-memory tables loaded in 0.11 s
+query | lance-csr p50 ms | DuckDB on Parquet files (their baseline) | DuckDB in-memory tables | row counts agree
+G1 2-hop sibling wines | 8.18 | 46.82 (5.7x) | 5.52 (0.7x) | True
+G2 2-hop winery varieties | 5.57 | 29.42 (5.3x) | 6.73 (1.2x) | True
+G3 4-hop co-varietal wineries | 42.59 | 117.31 (2.8x) | 63.48 (1.5x) | True

@@ -1,0 +1,19 @@
+# 119988 rows, hv 8192 x float16 = 1966 MB raw
+## A. write | seconds | MB on disk
+parquet default zstd | 66.35 | 1861.9
+parquet default uncompressed | 70.98 | 1887.3
+parquet tuned zstd | 72.64 | 1866.2
+parquet tuned uncompressed | 80.62 | 1892.2
+lance zstd metadata (theirs) | 4.35 | 1996.8
+lance default | 3.84 | 1993.2
+## B. take k random rows (p50 ms of 5 after 1 warm-up) | Lance take() | DuckDB tuned zstd | DuckDB tuned uncompressed
+k=10 | 1.69 | 1412.67 | 1551.43
+k=100 | 22.43 | 4226.73 | 3498.09
+k=1000 | 44.89 | 3656.63 | 3614.27
+## C. top-20 + full hv | build s | index MB | recall@10 vs exact hv | p50 ms per query
+Lance IVF_PQ 256x512, nprobes 20, refine 10 | 1922 | 70.1 | 0.930 | 308.28
+Lance IVF_PQ 256x512, nprobes 64, refine 10 | 1922 | 70.1 | 0.962 | 329.27
+Lance IVF_PQ 256x512, nprobes 64, refine 40 | 1922 | 70.1 | 0.980 | 670.54
+USearch HNSW f16 (M16, ef 64), hv from Parquet (their Q7) | 2598 | 1983.7 | 0.986 | 1585.54
+USearch HNSW f16, search only | | | | 33.20
+USearch HNSW f16, hv from the index itself + metadata from Parquet | | | | 45.39
